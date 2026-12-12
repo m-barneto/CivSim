@@ -10,6 +10,7 @@ add_library(civsim_engine SHARED
     src/civsim_engine.cpp
     src/data_files.cpp
     src/engine.cpp
+    src/save_file.cpp
     src/simulation.cpp
 )
 
@@ -31,7 +32,8 @@ add_executable(civsim_engine_harness
 )
 target_link_libraries(civsim_engine_harness PRIVATE civsim_engine Threads::Threads)
 target_compile_definitions(civsim_engine_harness PRIVATE
-    CIVSIM_HARNESS_DATA_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/harness/data")
+    CIVSIM_HARNESS_DATA_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/harness/data"
+    CIVSIM_HARNESS_SAVE_DIRECTORY="${CMAKE_CURRENT_BINARY_DIR}")
 
 set_target_properties(civsim_engine civsim_engine_harness PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CIVSIM_ENGINE_OUTPUT_DIR}"
@@ -54,6 +56,10 @@ foreach(harness_test
     refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order
     ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders
     ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_comparable_wood
+    house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the_house_still_finishes
+    plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_out_a_later_order
+    watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots
+    saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_house
 )
     add_test(NAME ${harness_test} COMMAND civsim_engine_harness ${harness_test})
 endforeach()

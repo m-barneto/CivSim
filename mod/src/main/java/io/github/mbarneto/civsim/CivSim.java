@@ -10,6 +10,7 @@ import io.github.mbarneto.civsim.watched.CitizenModels;
 import io.github.mbarneto.civsim.watched.Watchers;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import org.slf4j.Logger;
 
 @Mod(CivSim.MOD_ID)
@@ -29,11 +30,14 @@ public final class CivSim {
         LOGGER.info("Engine reports {} Civilizations", engine.civilizationCount());
 
         exchange = new EngineExchange(engine);
-        NeoForge.EVENT_BUS.addListener(exchange::onServerStarted);
-        NeoForge.EVENT_BUS.addListener(exchange::onServerTick);
-        NeoForge.EVENT_BUS.addListener(exchange::onServerStopped);
-
         civilizations = new Civilizations(exchange);
+        NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> {
+            exchange.start(event.getServer());
+            civilizations.restore(event.getServer(), engine.civilizationCount());
+        });
+        NeoForge.EVENT_BUS.addListener(exchange::onServerTick);
+        NeoForge.EVENT_BUS.addListener(exchange::saveWithTheOverworld);
+        NeoForge.EVENT_BUS.addListener(exchange::onServerStopped);
         NeoForge.EVENT_BUS.addListener(civilizations::onServerStopped);
         new RefusedOrders(civilizations, exchange);
         LandRequests.register(exchange);

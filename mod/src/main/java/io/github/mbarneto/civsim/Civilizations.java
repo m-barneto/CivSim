@@ -1,18 +1,21 @@
 package io.github.mbarneto.civsim;
 
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.slf4j.Logger;
 
@@ -33,10 +36,24 @@ public final class Civilizations {
     }
 
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Codec<Ruler> RULER_CODEC = UUIDUtil.CODEC.optionalFieldOf("player_id").codec().xmap(
+            playerId -> playerId.<Ruler>map(PlayerRuler::new).orElseGet(AiRuler::new),
+            ruler -> switch (ruler) {
+                case PlayerRuler playerRuler -> Optional.of(playerRuler.playerId());
+                case AiRuler aiRuler -> Optional.empty();
+            });
+    private static final Codec<Civilization> CIVILIZATION_CODEC = RecordCodecBuilder.create(fields -> fields.group(
+            Codec.INT.fieldOf("id").forGetter(Civilization::id),
+            Codec.INT.fieldOf("settlement_x").forGetter(Civilization::settlementX),
+            Codec.INT.fieldOf("settlement_z").forGetter(Civilization::settlementZ),
+            RULER_CODEC.fieldOf("ruler").forGetter(Civilization::ruler))
+            .apply(fields, Civilization::new));
+    private static final SavedDataType<SavedRecords<Integer, Civilization>> SAVED_CIVILIZATIONS =
+            SavedRecords.type("civilizations", CIVILIZATION_CODEC, Civilization::id);
 
     private final EngineExchange exchange;
-    private final Map<Integer, Civilization> civilizationsById = new HashMap<>();
     private final Queue<Consumer<CivilizationReport>> awaitedReports = new ArrayDeque<>();
+    private SavedRecords<Integer, Civilization> restoredCivilizationsById;
     private ReportInProgress reportInProgress;
 
     public Civilizations(EngineExchange exchange) {
@@ -58,14 +75,14 @@ public final class Civilizations {
         });
         awaitedReports.add(report -> {
             if (report.settlementX() != settlementX || report.settlementZ() != settlementZ
-                    || civilizationsById.containsKey(report.civilizationId())) {
+                    || civilizationsById().contains(report.civilizationId())) {
                 throw new IllegalStateException("Expected the engine to report a new Civilization with its Settlement"
                         + " at (" + settlementX + ", " + settlementZ + "), but it reported Civilization "
                         + report.civilizationId() + " at (" + report.settlementX() + ", " + report.settlementZ()
                         + ")");
             }
             Civilization civilization = new Civilization(report.civilizationId(), settlementX, settlementZ, ruler);
-            civilizationsById.put(civilization.id(), civilization);
+            civilizationsById().put(civilization);
             LOGGER.info("Civilization {} founded with its Settlement at ({}, {}), led by {}", civilization.id(),
                     settlementX, settlementZ, ruler);
             whenFounded.accept(civilization);
@@ -73,11 +90,23 @@ public final class Civilizations {
     }
 
     public Optional<Civilization> byId(int civilizationId) {
-        return Optional.ofNullable(civilizationsById.get(civilizationId));
+        return civilizationsById().get(civilizationId);
     }
 
     public List<Civilization> all() {
-        return civilizationsById.values().stream().sorted(Comparator.comparingInt(Civilization::id)).toList();
+        return civilizationsById().all().stream().sorted(Comparator.comparingInt(Civilization::id)).toList();
+    }
+
+    public void restore(MinecraftServer server, int civilizationCountLoadedByEngine) {
+        SavedRecords<Integer, Civilization> saved = SavedRecords.ofOverworld(server, SAVED_CIVILIZATIONS);
+        List<Integer> savedIds = saved.all().stream().map(Civilization::id).sorted().toList();
+        List<Integer> idsLoadedByEngine = IntStream.range(0, civilizationCountLoadedByEngine).boxed().toList();
+        if (!savedIds.equals(idsLoadedByEngine)) {
+            throw new IllegalStateException("This world saved the Rulers of Civilizations " + savedIds
+                    + ", but the CivSim engine loaded Civilizations " + idsLoadedByEngine);
+        }
+        restoredCivilizationsById = saved;
+        LOGGER.info("Restored {} Civilizations with this world: {}", savedIds.size(), all());
     }
 
     public void requestReport(Civilization civilization, Consumer<CivilizationReport> whenReported) {
@@ -94,9 +123,16 @@ public final class Civilizations {
     }
 
     public void onServerStopped(ServerStoppedEvent event) {
-        civilizationsById.clear();
+        restoredCivilizationsById = null;
         awaitedReports.clear();
         reportInProgress = null;
+    }
+
+    private SavedRecords<Integer, Civilization> civilizationsById() {
+        if (restoredCivilizationsById == null) {
+            throw new IllegalStateException("No Civilizations are restored: no server is running");
+        }
+        return restoredCivilizationsById;
     }
 
     private void startReport(MinecraftServer server, MemorySegment civilization) {
@@ -151,7 +187,9 @@ public final class Civilizations {
                         Engine.getInt(plot, layout, "wood_required"),
                         Engine.getInt(plot, layout, "labour_done"),
                         Engine.getInt(plot, layout, "labour_required"),
-                        Engine.getInt(plot, layout, "stall_reason")));
+                        Engine.getInt(plot, layout, "stall_reason"),
+                        Engine.getInt(plot, layout, "clearing_labour_done"),
+                        Engine.getInt(plot, layout, "clearing_labour_required")));
         deliverReportOnceComplete();
     }
 

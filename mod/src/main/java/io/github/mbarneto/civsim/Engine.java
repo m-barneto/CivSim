@@ -39,7 +39,7 @@ public final class Engine {
     public static final int RULER_PLAYER = 1;
     public static final int RULER_AI = 2;
 
-    public static final int JOB_NONE = 0;
+    public static final int JOB_WORKER = 0;
     public static final int JOB_GATHER_WOOD = 1;
 
     public static final int TASK_IDLE = 0;
@@ -50,6 +50,8 @@ public final class Engine {
     public static final int TASK_CARRYING_WOOD_TO_PLOT = 5;
     public static final int TASK_WALKING_TO_PLOT = 6;
     public static final int TASK_BUILDING = 7;
+    public static final int TASK_WALKING_TO_CLEAR_PLOT = 8;
+    public static final int TASK_CLEARING_PLOT = 9;
 
     public static final int STALL_NONE = 0;
     public static final int STALL_LAND_HAS_TOO_FEW_TREES = 1;
@@ -57,6 +59,11 @@ public final class Engine {
     public static final int REFUSAL_UNKNOWN_CIVILIZATION = 1;
     public static final int REFUSAL_UNKNOWN_JOB = 2;
     public static final int REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE = 3;
+    public static final int REFUSAL_PLOT_OVERLAPS_PLOT = 4;
+    public static final int REFUSAL_PLOT_OUTSIDE_TERRITORY = 5;
+    public static final int REFUSAL_PLOT_IN_RIVAL_TERRITORY = 6;
+
+    public static final int PLOT_KIND_HOUSE = 1;
 
     public static final StructLayout MESSAGE_HEADER_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("kind"),
@@ -126,7 +133,9 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("labour_done"),
             ValueLayout.JAVA_INT.withName("labour_required"),
             ValueLayout.JAVA_INT.withName("stall_reason"),
-            ValueLayout.JAVA_INT.withName("padding"));
+            ValueLayout.JAVA_INT.withName("kind"),
+            ValueLayout.JAVA_INT.withName("clearing_labour_done"),
+            ValueLayout.JAVA_INT.withName("clearing_labour_required"));
     public static final StructLayout ORDER_REFUSED_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("order_kind"),
             ValueLayout.JAVA_INT.withName("civilization_id"),
@@ -151,9 +160,10 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("step_nanoseconds"),
             ValueLayout.JAVA_LONG.withName("steps_per_day"),
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
-            ValueLayout.ADDRESS.withName("data_directory_utf8"));
+            ValueLayout.ADDRESS.withName("data_directory_utf8"),
+            ValueLayout.ADDRESS.withName("save_file_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 8;
+    private static final int EXPECTED_INTERFACE_VERSION = 11;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
@@ -166,6 +176,7 @@ public final class Engine {
     private final MethodHandle pauseFunction;
     private final MethodHandle resumeFunction;
     private final MethodHandle setStepNanosecondsFunction;
+    private final MethodHandle saveFunction;
     private final MethodHandle exchangeFunction;
     private final MethodHandle lastErrorFunction;
 
@@ -178,6 +189,7 @@ public final class Engine {
         resumeFunction = bind(library, "civsim_engine_resume", RETURNS_INT);
         setStepNanosecondsFunction = bind(library, "civsim_engine_set_step_nanoseconds",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
+        saveFunction = bind(library, "civsim_engine_save", RETURNS_INT);
         exchangeFunction = bind(library, "civsim_engine_exchange",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
                         ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
@@ -241,13 +253,16 @@ public final class Engine {
         return callReturningInt(civilizationCountFunction);
     }
 
-    public void start(Duration stepLength, long stepsPerDay) {
+    public void start(Duration stepLength, long stepsPerDay, Path saveFile) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment config = arena.allocate(CONFIG_LAYOUT);
-            config.set(ValueLayout.JAVA_LONG, 0, stepLength.toNanos());
-            config.set(ValueLayout.JAVA_LONG, 8, stepsPerDay);
-            config.set(ValueLayout.JAVA_LONG, 16, 0L);
-            config.set(ValueLayout.ADDRESS, 24, arena.allocateFrom(dataDirectory().toString()));
+            config.set(ValueLayout.JAVA_LONG, fieldOffset(CONFIG_LAYOUT, "step_nanoseconds"), stepLength.toNanos());
+            config.set(ValueLayout.JAVA_LONG, fieldOffset(CONFIG_LAYOUT, "steps_per_day"), stepsPerDay);
+            config.set(ValueLayout.JAVA_LONG, fieldOffset(CONFIG_LAYOUT, "artificial_step_delay_nanoseconds"), 0L);
+            config.set(ValueLayout.ADDRESS, fieldOffset(CONFIG_LAYOUT, "data_directory_utf8"),
+                    arena.allocateFrom(dataDirectory().toString()));
+            config.set(ValueLayout.ADDRESS, fieldOffset(CONFIG_LAYOUT, "save_file_utf8"),
+                    arena.allocateFrom(saveFile.toString()));
             requireOk((int) startFunction.invokeExact(config));
         } catch (Throwable failure) {
             throw callFailed(failure);
@@ -256,6 +271,10 @@ public final class Engine {
 
     public void stop() {
         requireOk(callReturningInt(stopFunction));
+    }
+
+    public void save() {
+        requireOk(callReturningInt(saveFunction));
     }
 
     public void pause() {

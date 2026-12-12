@@ -1,15 +1,22 @@
 package io.github.mbarneto.civsim;
 
 import com.mojang.logging.LogUtils;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
 import java.lang.foreign.ValueLayout;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.server.MinecraftServer;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
@@ -29,9 +36,12 @@ public final class EngineExchange {
     private static final long HEADER_SIZE = Engine.MESSAGE_HEADER_LAYOUT.byteSize();
     private static final long NO_DAY_LOGGED = -1;
     private static final int TICKS_PER_SECOND = 20;
+    private static final String SAVE_FILE_DIRECTORY = "civsim";
+    private static final String SAVE_FILE_NAME = "engine.txt";
 
     private final Engine engine;
     private final Map<Integer, RegisteredReceiver> receiversByKind = new HashMap<>();
+    private Path saveFile;
     private Arena batchArena;
     private MemorySegment inboundBatch;
     private MemorySegment outboundBatch;
@@ -61,8 +71,16 @@ public final class EngineExchange {
         return payload;
     }
 
-    public void onServerStarted(ServerStartedEvent event) {
-        engine.start(STEP_LENGTH_AT_NORMAL_SPEED, STEPS_PER_DAY);
+    public void start(MinecraftServer server) {
+        saveFile = server.getWorldPath(LevelResource.ROOT).resolve(SAVE_FILE_DIRECTORY).resolve(SAVE_FILE_NAME)
+                .toAbsolutePath().normalize();
+        try {
+            Files.createDirectories(saveFile.getParent());
+        } catch (IOException failure) {
+            throw new UncheckedIOException("The CivSim engine save folder " + saveFile.getParent()
+                    + " cannot be created", failure);
+        }
+        engine.start(STEP_LENGTH_AT_NORMAL_SPEED, STEPS_PER_DAY, saveFile);
         speed = NORMAL_SPEED;
         batchArena = Arena.ofConfined();
         inboundBatch = batchArena.allocate(BATCH_CAPACITY, Long.BYTES);
@@ -71,8 +89,17 @@ public final class EngineExchange {
         startNextInboundBatch();
         lastLoggedDay = NO_DAY_LOGGED;
         enginePaused = false;
-        LOGGER.info("Engine started: one step every {} ms, {} steps per day", STEP_LENGTH_AT_NORMAL_SPEED.toMillis(),
-                STEPS_PER_DAY);
+        LOGGER.info("Engine started with save file {}: one step every {} ms, {} steps per day", saveFile,
+                STEP_LENGTH_AT_NORMAL_SPEED.toMillis(), STEPS_PER_DAY);
+    }
+
+    public void saveWithTheOverworld(LevelEvent.Save event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
+                || !isEngineRunning()) {
+            return;
+        }
+        engine.save();
+        LOGGER.info("Engine saved to {} with the Overworld on day {}", saveFile, lastLoggedDay);
     }
 
     public void setSpeed(double newSpeed) {
@@ -130,7 +157,12 @@ public final class EngineExchange {
         engine.stop();
         batchArena.close();
         inboundBatch = null;
+        saveFile = null;
         LOGGER.info("Engine stopped on day {}", lastLoggedDay);
+    }
+
+    private boolean isEngineRunning() {
+        return inboundBatch != null;
     }
 
     private void startNextInboundBatch() {
@@ -139,7 +171,7 @@ public final class EngineExchange {
     }
 
     private MemorySegment queueMessage(int inboundKind, long payloadSize) {
-        if (inboundBatch == null) {
+        if (!isEngineRunning()) {
             throw new IllegalStateException("Message of kind " + inboundKind
                     + " cannot be queued for the CivSim engine: no server is running");
         }

@@ -1,14 +1,15 @@
 package io.github.mbarneto.civsim.materialize;
 
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.mbarneto.civsim.Engine;
 import io.github.mbarneto.civsim.EngineExchange;
+import io.github.mbarneto.civsim.SavedRecords;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
 import java.util.ArrayDeque;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -21,40 +22,52 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import org.slf4j.Logger;
 
 public final class HarvestedTrees {
     private record LandCellKey(int cellX, int cellZ) {}
 
+    private record MaterializedHarvest(int cellX, int cellZ, int treesHarvested) {
+        static final Codec<MaterializedHarvest> CODEC = RecordCodecBuilder.create(fields -> fields.group(
+                Codec.INT.fieldOf("cell_x").forGetter(MaterializedHarvest::cellX),
+                Codec.INT.fieldOf("cell_z").forGetter(MaterializedHarvest::cellZ),
+                Codec.INT.fieldOf("trees_harvested").forGetter(MaterializedHarvest::treesHarvested))
+                .apply(fields, MaterializedHarvest::new));
+
+        LandCellKey key() {
+            return new LandCellKey(cellX, cellZ);
+        }
+    }
+
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int TREE_REACH = 5;
-
-    private final Map<LandCellKey, Integer> materializedHarvestByCell = new HashMap<>();
+    private static final SavedDataType<SavedRecords<LandCellKey, MaterializedHarvest>> MATERIALIZED_HARVESTS =
+            SavedRecords.type("materialized_harvests", MaterializedHarvest.CODEC, MaterializedHarvest::key);
 
     private HarvestedTrees() {}
 
     public static void register(EngineExchange exchange) {
-        HarvestedTrees harvestedTrees = new HarvestedTrees();
         exchange.receive(Engine.MESSAGE_HARVESTED_LAND_CELL, Engine.HARVESTED_LAND_CELL_MESSAGE_LAYOUT,
-                harvestedTrees::materializeHarvest);
-        NeoForge.EVENT_BUS.addListener(harvestedTrees::forgetMaterializedHarvest);
+                HarvestedTrees::materializeHarvest);
     }
 
-    private void materializeHarvest(MinecraftServer server, MemorySegment harvestedCell) {
+    private static void materializeHarvest(MinecraftServer server, MemorySegment harvestedCell) {
         StructLayout layout = Engine.HARVESTED_LAND_CELL_MESSAGE_LAYOUT;
         LandCellKey cell = new LandCellKey(Engine.getInt(harvestedCell, layout, "cell_x"),
                 Engine.getInt(harvestedCell, layout, "cell_z"));
         int treesHarvested = Engine.getInt(harvestedCell, layout, "trees_harvested");
-        int treesToRemove = treesHarvested - materializedHarvestByCell.getOrDefault(cell, 0);
+        SavedRecords<LandCellKey, MaterializedHarvest> materializedHarvests =
+                SavedRecords.ofOverworld(server, MATERIALIZED_HARVESTS);
+        int treesAlreadyMaterialized = materializedHarvests.get(cell).map(MaterializedHarvest::treesHarvested).orElse(0);
+        int treesToRemove = treesHarvested - treesAlreadyMaterialized;
         if (treesToRemove == 0) {
             return;
         }
         if (treesToRemove < 0) {
             throw new IllegalStateException("CivSim engine reported " + treesHarvested + " trees harvested in Land cell ("
                     + cell.cellX() + ", " + cell.cellZ() + "), fewer than the "
-                    + materializedHarvestByCell.get(cell) + " already Materialized there");
+                    + treesAlreadyMaterialized + " already Materialized there");
         }
         ServerLevel level = server.overworld();
         int westEdge = cell.cellX() * Engine.LAND_CELL_SIZE;
@@ -74,13 +87,9 @@ public final class HarvestedTrees {
                 }
             }
         }
-        materializedHarvestByCell.put(cell, treesHarvested);
+        materializedHarvests.put(new MaterializedHarvest(cell.cellX(), cell.cellZ(), treesHarvested));
         LOGGER.info("Materialized the harvest of Land cell ({}, {}): removed {} of {} newly harvested trees, {}"
                 + " harvested there in all", cell.cellX(), cell.cellZ(), treesRemoved, treesToRemove, treesHarvested);
-    }
-
-    private void forgetMaterializedHarvest(ServerStoppedEvent event) {
-        materializedHarvestByCell.clear();
     }
 
     private static boolean removeTreeRootedAt(ServerLevel level, int x, int z) {

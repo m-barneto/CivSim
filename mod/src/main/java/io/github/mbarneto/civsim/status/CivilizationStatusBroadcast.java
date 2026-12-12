@@ -89,7 +89,8 @@ public final class CivilizationStatusBroadcast {
                 .map(stock -> CivSim.goodsCatalogue().nameOf(stock.goodsId()) + " " + stock.amount())
                 .collect(Collectors.joining(", ")) + "   Land: " + report.landTrees() + " trees left");
         for (CivilizationReport.Plot plot : report.plots()) {
-            lines.add("  Plot " + plot.plotId() + " (" + plot.x() + ", " + plot.z() + "): wood " + plot.woodDelivered()
+            lines.add("  Plot " + plot.plotId() + " (" + plot.x() + ", " + plot.z() + "): Cleared " + plot.clearingLabourDone() + "/"
+                    + plot.clearingLabourRequired() + ", wood " + plot.woodDelivered()
                     + "/" + plot.woodRequired() + ", labour " + plot.labourDone() + "/" + plot.labourRequired() + ", "
                     + DebugCommands.stallName(plot.stallReason()));
         }

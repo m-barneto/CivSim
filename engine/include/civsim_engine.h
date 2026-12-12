@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 8
+#define CIVSIM_ENGINE_INTERFACE_VERSION 11
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -43,7 +43,7 @@
 #define CIVSIM_RULER_PLAYER 1
 #define CIVSIM_RULER_AI 2
 
-#define CIVSIM_JOB_NONE 0
+#define CIVSIM_JOB_WORKER 0
 #define CIVSIM_JOB_GATHER_WOOD 1
 
 #define CIVSIM_TASK_IDLE 0
@@ -54,6 +54,10 @@
 #define CIVSIM_TASK_CARRYING_WOOD_TO_PLOT 5
 #define CIVSIM_TASK_WALKING_TO_PLOT 6
 #define CIVSIM_TASK_BUILDING 7
+#define CIVSIM_TASK_WALKING_TO_CLEAR_PLOT 8
+#define CIVSIM_TASK_CLEARING_PLOT 9
+
+#define CIVSIM_PLOT_KIND_HOUSE 1
 
 #define CIVSIM_STALL_NONE 0
 #define CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES 1
@@ -61,6 +65,9 @@
 #define CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION 1
 #define CIVSIM_REFUSAL_UNKNOWN_JOB 2
 #define CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE 3
+#define CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT 4
+#define CIVSIM_REFUSAL_PLOT_OUTSIDE_TERRITORY 5
+#define CIVSIM_REFUSAL_PLOT_IN_RIVAL_TERRITORY 6
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,6 +78,7 @@ typedef struct civsim_engine_config {
     int64_t steps_per_day;
     int64_t artificial_step_delay_nanoseconds;
     const char* data_directory_utf8;
+    const char* save_file_utf8;
 } civsim_engine_config;
 
 typedef struct civsim_message_header {
@@ -163,7 +171,9 @@ typedef struct civsim_plot_message {
     int32_t labour_done;
     int32_t labour_required;
     int32_t stall_reason;
-    int32_t padding;
+    int32_t kind;
+    int32_t clearing_labour_done;
+    int32_t clearing_labour_required;
 } civsim_plot_message;
 
 typedef struct civsim_order_refused_message {
@@ -221,7 +231,9 @@ CIVSIM_ENGINE_API int32_t civsim_engine_start(const civsim_engine_config* config
 CIVSIM_ENGINE_API int32_t civsim_engine_stop(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_pause(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_resume(void);
+CIVSIM_ENGINE_API int32_t civsim_engine_step_while_paused(int64_t step_count);
 CIVSIM_ENGINE_API int32_t civsim_engine_set_step_nanoseconds(int64_t step_nanoseconds);
+CIVSIM_ENGINE_API int32_t civsim_engine_save(void);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_exchange(
     const uint8_t* inbound_batch,

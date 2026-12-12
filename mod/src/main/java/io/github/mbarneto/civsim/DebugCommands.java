@@ -100,8 +100,9 @@ public final class DebugCommands {
                     citizen.carriedWood()));
         }
         for (CivilizationReport.Plot plot : report.plots()) {
-            lines.add(String.format(Locale.ROOT, "Plot %d at (%d, %d): wood %d/%d, labour %d/%d, %s",
-                    plot.plotId(), plot.x(), plot.z(), plot.woodDelivered(), plot.woodRequired(), plot.labourDone(),
+            lines.add(String.format(Locale.ROOT, "Plot %d at (%d, %d): Cleared %d/%d, wood %d/%d, labour %d/%d, %s",
+                    plot.plotId(), plot.x(), plot.z(), plot.clearingLabourDone(),
+                    plot.clearingLabourRequired(), plot.woodDelivered(), plot.woodRequired(), plot.labourDone(),
                     plot.labourRequired(), stallName(plot.stallReason())));
         }
         return lines;
@@ -109,7 +110,7 @@ public final class DebugCommands {
 
     public static String jobName(int job) {
         return switch (job) {
-            case Engine.JOB_NONE -> "none";
+            case Engine.JOB_WORKER -> "worker";
             case Engine.JOB_GATHER_WOOD -> "gather wood";
             default -> throw new IllegalStateException("CivSim engine reported unknown Job " + job);
         };
@@ -125,6 +126,8 @@ public final class DebugCommands {
             case Engine.TASK_CARRYING_WOOD_TO_PLOT -> "carrying wood to a Plot";
             case Engine.TASK_WALKING_TO_PLOT -> "walking to a Plot";
             case Engine.TASK_BUILDING -> "building";
+            case Engine.TASK_WALKING_TO_CLEAR_PLOT -> "walking to Clear a Plot";
+            case Engine.TASK_CLEARING_PLOT -> "Clearing a Plot";
             default -> throw new IllegalStateException("CivSim engine reported unknown task " + task);
         };
     }

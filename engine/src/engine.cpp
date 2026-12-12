@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -107,12 +108,24 @@ std::filesystem::path data_directory_of(const civsim_engine_config& config) {
     return std::filesystem::path(std::u8string(directory.begin(), directory.end()));
 }
 
+std::optional<std::filesystem::path> save_file_of(const civsim_engine_config& config) {
+    if (config.save_file_utf8 == nullptr) {
+        return std::nullopt;
+    }
+    std::string save_file(config.save_file_utf8);
+    if (save_file.empty()) {
+        throw std::invalid_argument("save_file_utf8 must not be empty; pass null to start without a save file");
+    }
+    return std::filesystem::path(std::u8string(save_file.begin(), save_file.end()));
+}
+
 }
 
 Engine::Engine(const civsim_engine_config& config)
     : step_length(config.step_nanoseconds),
       steps_per_day(config.steps_per_day),
       artificial_step_delay(config.artificial_step_delay_nanoseconds),
+      save_file(save_file_of(config)),
       simulation(data_directory_of(config)) {
     if (config.step_nanoseconds <= 0) {
         throw std::invalid_argument("step_nanoseconds must be positive, got "
@@ -125,6 +138,13 @@ Engine::Engine(const civsim_engine_config& config)
     if (config.artificial_step_delay_nanoseconds < 0) {
         throw std::invalid_argument("artificial_step_delay_nanoseconds must not be negative, got "
             + std::to_string(config.artificial_step_delay_nanoseconds));
+    }
+    if (save_file.has_value() && std::filesystem::exists(*save_file)) {
+        SaveFileReader reader(*save_file);
+        steps_taken = reader.read_int64("steps_taken", 0, std::numeric_limits<int64_t>::max());
+        simulation.load_state(reader);
+        reader.expect_end();
+        founded_civilization_count = simulation.civilization_count();
     }
     tick_thread = std::thread(&Engine::run, this);
 }
@@ -183,6 +203,48 @@ void Engine::resume() {
     wake_signal.notify_all();
 }
 
+void Engine::step_while_paused(int64_t step_count) {
+    if (step_count <= 0) {
+        throw std::invalid_argument("step count must be positive, got " + std::to_string(step_count));
+    }
+    std::unique_lock<std::mutex> lock(exchange_mutex);
+    if (!paused) {
+        throw std::logic_error("the engine is not paused");
+    }
+    tick_thread_finished_step_signal.wait(lock, [this] { return !tick_thread_is_stepping; });
+    if (!step_failure.empty()) {
+        throw std::runtime_error("the engine stopped because " + step_failure);
+    }
+    std::vector<uint8_t> inbound_batch;
+    for (int64_t step_index = 0; step_index < step_count; ++step_index) {
+        inbound_batch.clear();
+        inbound_batch.swap(pending_inbound);
+        step(inbound_batch);
+        publish_messages_emitted_during_step();
+    }
+}
+
+void Engine::save() {
+    if (!save_file.has_value()) {
+        throw std::logic_error("the engine was started without a save file");
+    }
+    std::unique_lock<std::mutex> lock(exchange_mutex);
+    tick_thread_finished_step_signal.wait(lock, [this] { return !tick_thread_is_stepping; });
+    if (!step_failure.empty()) {
+        throw std::runtime_error("the engine stopped because " + step_failure);
+    }
+    SaveFileWriter writer(*save_file);
+    writer.write_integer("steps_taken", steps_taken);
+    simulation.save_state(writer);
+    writer.replace_save_file();
+}
+
+void Engine::publish_messages_emitted_during_step() {
+    pending_outbound.insert(pending_outbound.end(),
+        emitted_during_step.bytes.begin(), emitted_during_step.bytes.end());
+    emitted_during_step.bytes.clear();
+}
+
 void Engine::set_step_length(std::chrono::nanoseconds new_step_length) {
     if (new_step_length.count() <= 0) {
         throw std::invalid_argument("step length must be positive, got "
@@ -223,6 +285,7 @@ void Engine::run() {
             }
             inbound_batch.clear();
             inbound_batch.swap(pending_inbound);
+            tick_thread_is_stepping = true;
         }
 
         try {
@@ -233,9 +296,9 @@ void Engine::run() {
         }
 
         std::lock_guard<std::mutex> lock(exchange_mutex);
-        pending_outbound.insert(pending_outbound.end(),
-            emitted_during_step.bytes.begin(), emitted_during_step.bytes.end());
-        emitted_during_step.bytes.clear();
+        publish_messages_emitted_during_step();
+        tick_thread_is_stepping = false;
+        tick_thread_finished_step_signal.notify_all();
     }
 }
 
@@ -244,6 +307,8 @@ void Engine::stop_after_failed_step(const std::string& failure) {
     step_failure = "step " + std::to_string(steps_taken) + " failed: " + failure;
     std::fprintf(stderr, "[civsim_engine] %s\n", step_failure.c_str());
     std::fflush(stderr);
+    tick_thread_is_stepping = false;
+    tick_thread_finished_step_signal.notify_all();
 }
 
 int32_t Engine::civilization_count() const {

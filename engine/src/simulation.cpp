@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -15,8 +16,13 @@ constexpr double CITIZEN_DISTANCE_PER_STEP = 0.25;
 constexpr int32_t STEPS_TO_FELL_A_TREE = 20;
 constexpr int32_t HOUSE_WOOD = 8;
 constexpr int32_t HOUSE_LABOUR_STEPS = 200;
+constexpr int32_t HOUSE_PLOT_CLEARING_LABOUR_STEPS = 100;
+constexpr int32_t HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP = 2;
+constexpr int32_t HOUSE_PLOT_REACH_SOUTH_OF_DOORSTEP = 5;
 constexpr double WATCHED_DISTANCE = 192;
 constexpr int32_t AI_RULER_HOUSE_PLOT_EAST_OF_SETTLEMENT = 6;
+constexpr int32_t LOWEST_INT32 = std::numeric_limits<int32_t>::min();
+constexpr int32_t HIGHEST_INT32 = std::numeric_limits<int32_t>::max();
 
 template <typename Payload>
 Payload read_payload(const uint8_t* payload_bytes) {
@@ -50,6 +56,45 @@ Position settlement_position(const Civilization& civilization) {
 
 Position plot_position(const Plot& plot) {
     return Position{static_cast<double>(plot.x), static_cast<double>(plot.z)};
+}
+
+struct GroundBounds {
+    int32_t west_x;
+    int32_t east_x;
+    int32_t north_z;
+    int32_t south_z;
+};
+
+GroundBounds bounds_of(const Plot& plot) {
+    return GroundBounds{
+        plot.x - HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
+        plot.x + HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
+        plot.z,
+        plot.z + HOUSE_PLOT_REACH_SOUTH_OF_DOORSTEP};
+}
+
+GroundBounds territory_bounds_of(const Civilization& civilization) {
+    int32_t first_cell_x = land_cell_containing(civilization.settlement_x) - LAND_RADIUS_IN_CELLS;
+    int32_t first_cell_z = land_cell_containing(civilization.settlement_z) - LAND_RADIUS_IN_CELLS;
+    return GroundBounds{
+        first_cell_x * CIVSIM_LAND_CELL_SIZE,
+        (first_cell_x + LAND_CELLS_ACROSS) * CIVSIM_LAND_CELL_SIZE - 1,
+        first_cell_z * CIVSIM_LAND_CELL_SIZE,
+        (first_cell_z + LAND_CELLS_ACROSS) * CIVSIM_LAND_CELL_SIZE - 1};
+}
+
+bool overlap(const GroundBounds& first, const GroundBounds& second) {
+    return first.west_x <= second.east_x && second.west_x <= first.east_x
+        && first.north_z <= second.south_z && second.north_z <= first.south_z;
+}
+
+bool lies_within(const GroundBounds& inner, const GroundBounds& outer) {
+    return outer.west_x <= inner.west_x && inner.east_x <= outer.east_x
+        && outer.north_z <= inner.north_z && inner.south_z <= outer.south_z;
+}
+
+bool is_cleared(const Plot& plot) {
+    return plot.clearing_labour_done == HOUSE_PLOT_CLEARING_LABOUR_STEPS;
 }
 
 bool walk_to_destination(Citizen& citizen) {
@@ -102,6 +147,55 @@ void set_out(Citizen& citizen, int32_t task, Position destination) {
     citizen.destination = destination;
 }
 
+void request_land_of(const Civilization& civilization, MessageBatch& outbound) {
+    outbound.append(CIVSIM_MESSAGE_LAND_REQUEST, civsim_land_request_message{
+        land_cell_containing(civilization.settlement_x) - LAND_RADIUS_IN_CELLS,
+        land_cell_containing(civilization.settlement_z) - LAND_RADIUS_IN_CELLS,
+        LAND_CELLS_ACROSS,
+        LAND_CELLS_ACROSS});
+}
+
+bool works_on_a_plot(int32_t task) {
+    return task == CIVSIM_TASK_WALKING_TO_STOCK || task == CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
+        || task == CIVSIM_TASK_WALKING_TO_PLOT || task == CIVSIM_TASK_BUILDING
+        || task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT || task == CIVSIM_TASK_CLEARING_PLOT;
+}
+
+std::string listing_of(const std::vector<std::string>& goods_names) {
+    std::string listing;
+    for (const std::string& goods_name : goods_names) {
+        listing += (listing.empty() ? "" : ", ") + goods_name;
+    }
+    return "[" + listing + "]";
+}
+
+Plot read_plot(SaveFileReader& reader) {
+    return Plot{
+        reader.read_int32("kind", CIVSIM_PLOT_KIND_HOUSE, CIVSIM_PLOT_KIND_HOUSE),
+        reader.read_int32("x", LOWEST_INT32, HIGHEST_INT32),
+        reader.read_int32("z", LOWEST_INT32, HIGHEST_INT32),
+        reader.read_int32("clearing_labour_done", 0, HOUSE_PLOT_CLEARING_LABOUR_STEPS),
+        reader.read_int32("wood_delivered", 0, HOUSE_WOOD),
+        reader.read_int32("labour_done", 0, HOUSE_LABOUR_STEPS)};
+}
+
+Citizen read_citizen(SaveFileReader& reader, int32_t plot_count) {
+    Citizen citizen{
+        Position{reader.read_real("position_x"), reader.read_real("position_z")},
+        reader.read_int32("job", CIVSIM_JOB_WORKER, CIVSIM_JOB_GATHER_WOOD),
+        reader.read_int32("task", CIVSIM_TASK_IDLE, CIVSIM_TASK_CLEARING_PLOT),
+        reader.read_int32("carried_wood", 0, HIGHEST_INT32),
+        Position{reader.read_real("destination_x"), reader.read_real("destination_z")},
+        reader.read_int32("plot_id", 0, HIGHEST_INT32),
+        reader.read_int32("felling_steps_done", 0, STEPS_TO_FELL_A_TREE),
+        reader.read_int32("steps_left_to_walk", 0, HIGHEST_INT32)};
+    if (works_on_a_plot(citizen.task) && citizen.plot_id >= plot_count) {
+        reader.fail("a Citizen works on Plot " + std::to_string(citizen.plot_id) + " of a Civilization with "
+            + std::to_string(plot_count) + " Plots");
+    }
+    return citizen;
+}
+
 }
 
 Simulation::Simulation(const std::filesystem::path& data_directory)
@@ -139,6 +233,9 @@ void Simulation::handle_inbound(int32_t kind, const uint8_t* payload, MessageBat
 }
 
 void Simulation::advance(MessageBatch& outbound) {
+    if (std::exchange(was_loaded_since_last_step, false)) {
+        request_land_missing_from_surveys(outbound);
+    }
     bool watchers_were_replaced = std::exchange(watchers_were_replaced_since_last_step, false);
     for (int32_t civilization_id = 0; civilization_id < civilization_count(); ++civilization_id) {
         Civilization& civilization = civilizations[civilization_id];
@@ -161,6 +258,102 @@ int32_t Simulation::civilization_count() const {
     return static_cast<int32_t>(civilizations.size());
 }
 
+void Simulation::save_state(SaveFileWriter& writer) const {
+    writer.write_integer("goods_count", static_cast<int64_t>(catalogue.goods_names.size()));
+    for (const std::string& goods_name : catalogue.goods_names) {
+        writer.write_word("goods", goods_name);
+    }
+    writer.write_integer("land_cell_count", static_cast<int64_t>(land.size()));
+    for (const auto& [coordinates, cell] : land) {
+        writer.write_integer("cell_x", coordinates.first);
+        writer.write_integer("cell_z", coordinates.second);
+        writer.write_integer("biome", cell.biome);
+        writer.write_integer("ground_height", cell.ground_height);
+        writer.write_integer("trees", cell.trees);
+        writer.write_integer("trees_harvested", cell.trees_harvested);
+    }
+    writer.write_integer("civilization_count", civilization_count());
+    for (const Civilization& civilization : civilizations) {
+        writer.write_integer("settlement_x", civilization.settlement_x);
+        writer.write_integer("settlement_z", civilization.settlement_z);
+        writer.write_integer("is_led_by_ai_ruler", civilization.is_led_by_ai_ruler ? 1 : 0);
+        for (int32_t amount : civilization.stock_by_goods_id) {
+            writer.write_integer("stock", amount);
+        }
+        writer.write_integer("plot_count", static_cast<int64_t>(civilization.plots.size()));
+        for (const Plot& plot : civilization.plots) {
+            writer.write_integer("kind", plot.kind);
+            writer.write_integer("x", plot.x);
+            writer.write_integer("z", plot.z);
+            writer.write_integer("clearing_labour_done", plot.clearing_labour_done);
+            writer.write_integer("wood_delivered", plot.wood_delivered);
+            writer.write_integer("labour_done", plot.labour_done);
+        }
+        writer.write_integer("citizen_count", static_cast<int64_t>(civilization.citizens.size()));
+        for (const Citizen& citizen : civilization.citizens) {
+            writer.write_real("position_x", citizen.position.x);
+            writer.write_real("position_z", citizen.position.z);
+            writer.write_integer("job", citizen.job);
+            writer.write_integer("task", citizen.task);
+            writer.write_integer("carried_wood", citizen.carried_wood);
+            writer.write_real("destination_x", citizen.destination.x);
+            writer.write_real("destination_z", citizen.destination.z);
+            writer.write_integer("plot_id", citizen.plot_id);
+            writer.write_integer("felling_steps_done", citizen.felling_steps_done);
+            writer.write_integer("steps_left_to_walk", citizen.steps_left_to_walk);
+        }
+    }
+}
+
+void Simulation::load_state(SaveFileReader& reader) {
+    int32_t saved_goods_count = reader.read_int32("goods_count", 0, HIGHEST_INT32);
+    std::vector<std::string> saved_goods_names;
+    for (int32_t goods_id = 0; goods_id < saved_goods_count; ++goods_id) {
+        saved_goods_names.push_back(reader.read_word("goods"));
+    }
+    if (saved_goods_names != catalogue.goods_names) {
+        reader.fail("the save file was written with the Goods " + listing_of(saved_goods_names)
+            + ", but the Goods catalogue " + catalogue.file_path.string() + " lists "
+            + listing_of(catalogue.goods_names));
+    }
+
+    int32_t land_cell_count = reader.read_int32("land_cell_count", 0, HIGHEST_INT32);
+    for (int32_t land_cell_index = 0; land_cell_index < land_cell_count; ++land_cell_index) {
+        int32_t cell_x = reader.read_int32("cell_x", LOWEST_INT32, HIGHEST_INT32);
+        int32_t cell_z = reader.read_int32("cell_z", LOWEST_INT32, HIGHEST_INT32);
+        LandCell cell{
+            reader.read_int32("biome", LOWEST_INT32, HIGHEST_INT32),
+            reader.read_int32("ground_height", LOWEST_INT32, HIGHEST_INT32),
+            reader.read_int32("trees", 0, HIGHEST_INT32),
+            reader.read_int32("trees_harvested", 0, HIGHEST_INT32)};
+        if (!land.try_emplace({cell_x, cell_z}, cell).second) {
+            reader.fail("Land cell (" + std::to_string(cell_x) + ", " + std::to_string(cell_z) + ") is saved twice");
+        }
+    }
+
+    int32_t saved_civilization_count = reader.read_int32("civilization_count", 0, HIGHEST_INT32);
+    for (int32_t civilization_id = 0; civilization_id < saved_civilization_count; ++civilization_id) {
+        Civilization civilization{
+            reader.read_int32("settlement_x", LOWEST_INT32, HIGHEST_INT32),
+            reader.read_int32("settlement_z", LOWEST_INT32, HIGHEST_INT32),
+            {}, {}, {}};
+        civilization.is_led_by_ai_ruler = reader.read_int32("is_led_by_ai_ruler", 0, 1) == 1;
+        for (int32_t goods_id = 0; goods_id < saved_goods_count; ++goods_id) {
+            civilization.stock_by_goods_id.push_back(reader.read_int32("stock", 0, HIGHEST_INT32));
+        }
+        int32_t plot_count = reader.read_int32("plot_count", 0, HIGHEST_INT32);
+        for (int32_t plot_id = 0; plot_id < plot_count; ++plot_id) {
+            civilization.plots.push_back(read_plot(reader));
+        }
+        int32_t citizen_count = reader.read_int32("citizen_count", 0, HIGHEST_INT32);
+        for (int32_t citizen_id = 0; citizen_id < citizen_count; ++citizen_id) {
+            civilization.citizens.push_back(read_citizen(reader, plot_count));
+        }
+        civilizations.push_back(std::move(civilization));
+    }
+    was_loaded_since_last_step = true;
+}
+
 void Simulation::found_civilization(const civsim_found_civilization_message& order, MessageBatch& outbound) {
     if (order.ruler != CIVSIM_RULER_PLAYER && order.ruler != CIVSIM_RULER_AI) {
         throw std::invalid_argument("a Civilization was to be founded at (" + std::to_string(order.x) + ", "
@@ -172,11 +365,7 @@ void Simulation::found_civilization(const civsim_found_civilization_message& ord
         Citizen{settlement_position(civilization)});
     civilizations.push_back(civilization);
 
-    outbound.append(CIVSIM_MESSAGE_LAND_REQUEST, civsim_land_request_message{
-        land_cell_containing(order.x) - LAND_RADIUS_IN_CELLS,
-        land_cell_containing(order.z) - LAND_RADIUS_IN_CELLS,
-        LAND_CELLS_ACROSS,
-        LAND_CELLS_ACROSS});
+    request_land_of(civilization, outbound);
     report_civilization(civilization_count() - 1, outbound);
 }
 
@@ -207,17 +396,36 @@ void Simulation::set_job_citizens(const civsim_set_job_citizens_message& order, 
     }
     for (int32_t citizen_id = 0; citizen_id < citizen_count; ++citizen_id) {
         civilization.citizens[citizen_id].job =
-            citizen_id < order.citizen_count ? CIVSIM_JOB_GATHER_WOOD : CIVSIM_JOB_NONE;
+            citizen_id < order.citizen_count ? CIVSIM_JOB_GATHER_WOOD : CIVSIM_JOB_WORKER;
     }
 }
 
 void Simulation::place_house_plot(const civsim_place_house_plot_message& order, MessageBatch& outbound) {
-    if (!is_founded(order.civilization_id)) {
+    auto refuse = [&](int32_t reason) {
         outbound.append(CIVSIM_MESSAGE_ORDER_REFUSED, civsim_order_refused_message{
-            CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, order.civilization_id, CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION, 0});
-        return;
+            CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, order.civilization_id, reason, 0});
+    };
+    if (!is_founded(order.civilization_id)) {
+        return refuse(CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION);
     }
-    civilizations[order.civilization_id].plots.push_back(Plot{order.x, order.z});
+    Plot house_plot{CIVSIM_PLOT_KIND_HOUSE, order.x, order.z};
+    GroundBounds house_plot_bounds = bounds_of(house_plot);
+    if (!lies_within(house_plot_bounds, territory_bounds_of(civilizations[order.civilization_id]))) {
+        return refuse(CIVSIM_REFUSAL_PLOT_OUTSIDE_TERRITORY);
+    }
+    for (int32_t rival_id = 0; rival_id < civilization_count(); ++rival_id) {
+        if (rival_id != order.civilization_id
+                && overlap(house_plot_bounds, territory_bounds_of(civilizations[rival_id]))) {
+            return refuse(CIVSIM_REFUSAL_PLOT_IN_RIVAL_TERRITORY);
+        }
+    }
+    std::vector<Plot>& plots = civilizations[order.civilization_id].plots;
+    for (const Plot& marked_plot : plots) {
+        if (overlap(house_plot_bounds, bounds_of(marked_plot))) {
+            return refuse(CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT);
+        }
+    }
+    plots.push_back(house_plot);
 }
 
 void Simulation::report_civilization(int32_t civilization_id, MessageBatch& outbound) {
@@ -322,6 +530,14 @@ void Simulation::let_ai_ruler_give_orders(int32_t civilization_id, MessageBatch&
         civilization.settlement_x + AI_RULER_HOUSE_PLOT_EAST_OF_SETTLEMENT, civilization.settlement_z, 0}, outbound);
 }
 
+void Simulation::request_land_missing_from_surveys(MessageBatch& outbound) const {
+    for (const Civilization& civilization : civilizations) {
+        if (!survey_land_of(civilization).is_complete) {
+            request_land_of(civilization, outbound);
+        }
+    }
+}
+
 civsim_citizen_message Simulation::citizen_message_of(int32_t civilization_id, int32_t citizen_id) const {
     const Citizen& citizen = civilizations[civilization_id].citizens[citizen_id];
     Position position = current_position(citizen);
@@ -337,7 +553,8 @@ civsim_plot_message Simulation::plot_message_of(
     return civsim_plot_message{
         civilization_id, plot_id, plot.x, plot.z,
         plot.wood_delivered, HOUSE_WOOD, plot.labour_done, HOUSE_LABOUR_STEPS,
-        stall_reason_of(civilization, plot, survey), 0};
+        stall_reason_of(civilization, plot, survey),
+        plot.kind, plot.clearing_labour_done, HOUSE_PLOT_CLEARING_LABOUR_STEPS};
 }
 
 bool Simulation::is_founded(int32_t civilization_id) const {
@@ -473,6 +690,20 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
             }
             break;
         }
+        case CIVSIM_TASK_WALKING_TO_CLEAR_PLOT:
+            if (has_reached_destination(citizen, civilization.is_watched)) {
+                citizen.task = CIVSIM_TASK_CLEARING_PLOT;
+            }
+            break;
+        case CIVSIM_TASK_CLEARING_PLOT: {
+            Plot& plot = civilization.plots[citizen.plot_id];
+            if (is_cleared(plot)) {
+                citizen.task = CIVSIM_TASK_IDLE;
+            } else {
+                ++plot.clearing_labour_done;
+            }
+            break;
+        }
         default:
             throw std::logic_error("a Citizen has unknown task " + std::to_string(citizen.task));
     }
@@ -489,6 +720,11 @@ void Simulation::choose_task(const Civilization& civilization, Citizen& citizen)
         const Plot& plot = civilization.plots[plot_id];
         if (plot.labour_done == HOUSE_LABOUR_STEPS) {
             continue;
+        }
+        if (!is_cleared(plot)) {
+            citizen.plot_id = plot_id;
+            set_out(citizen, CIVSIM_TASK_WALKING_TO_CLEAR_PLOT, plot_position(plot));
+            return;
         }
         if (plot.wood_delivered == HOUSE_WOOD) {
             citizen.plot_id = plot_id;

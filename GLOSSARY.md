@@ -14,7 +14,7 @@ _Avoid_: Town, colony, village, city
 
 **Citizen**:
 One individually simulated person belonging to a Civilization.
-_Avoid_: Villager, NPC, pawn, worker
+_Avoid_: Villager, NPC, pawn
 
 **Settler**:
 A Citizen travelling in a Caravan, before the Settlement exists.
@@ -40,6 +40,10 @@ _Avoid_: Colony, outpost, second town, vassal
 The ordered steps a Civilization works through to unlock new buildings, Goods and jobs, advanced by its educated Citizens.
 _Avoid_: Tech tree, progression, upgrades
 
+**Worker**:
+A Citizen the Ruler has set to no Job, which is what every Citizen is by default; Workers Clear Plots, carry Goods to them and build.
+_Avoid_: Jobless, idle, labourer, unemployed
+
 **Job**:
 A kind of work a Ruler sets a number of Citizens to; Citizens choose their own individual tasks within it.
 _Avoid_: Profession, role, task
@@ -59,6 +63,14 @@ _Avoid_: Bot, NPC leader, computer player
 **Goods**:
 The things a Civilization gathers, makes, stores and consumes, drawn from the simulation's own catalogue rather than from Minecraft's items.
 _Avoid_: Items, resources, materials
+
+**Stockpile**:
+Ground a Ruler marks for storing Goods, usable once Citizens have cleared it; a Settlement's Goods are stored in its Stockpiles and nowhere else.
+_Avoid_: Storage, warehouse, depot, stock (for the place)
+
+**Stock**:
+The amount of one Goods held in a Stockpile.
+_Avoid_: Inventory, supply, stockpile (for the amount)
 
 **Need**:
 Something every Citizen must have: food, water, shelter and education.
@@ -139,8 +151,16 @@ What is cheaply knowable about the ground around a Settlement without its blocks
 _Avoid_: Terrain data, world data
 
 **Plot**:
-The piece of ground a Civilization assigns to one building, decided before any of its blocks exist.
+The piece of ground a Civilization assigns to one building, Stockpile or Farm, decided before any of its blocks exist.
 _Avoid_: Lot, footprint, tile
+
+**Clear**:
+To ready a Plot's ground for use by labour alone, removing what grows on it and levelling it; no Goods are spent or gained.
+_Avoid_: Prepare, flatten, build (for a Stockpile or Farm)
+
+**Farm**:
+A Plot where Citizens in the farming Job grow food, usable once Cleared.
+_Avoid_: Field, crops, plantation
 
 **Materialize**:
 To make the Minecraft world match what a Civilization has already done there (buildings raised, resources harvested) once that part of the world is present.

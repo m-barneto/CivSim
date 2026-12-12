@@ -4,6 +4,7 @@
 #include "civsim_engine.h"
 #include "data_files.h"
 #include "message_batch.h"
+#include "save_file.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -31,7 +32,7 @@ struct LandSurvey {
 
 struct Citizen {
     Position position;
-    int32_t job = CIVSIM_JOB_NONE;
+    int32_t job = CIVSIM_JOB_WORKER;
     int32_t task = CIVSIM_TASK_IDLE;
     int32_t carried_wood = 0;
     Position destination{};
@@ -41,8 +42,10 @@ struct Citizen {
 };
 
 struct Plot {
+    int32_t kind;
     int32_t x;
     int32_t z;
+    int32_t clearing_labour_done = 0;
     int32_t wood_delivered = 0;
     int32_t labour_done = 0;
 };
@@ -73,6 +76,8 @@ public:
     void handle_inbound(int32_t kind, const uint8_t* payload, MessageBatch& outbound);
     void advance(MessageBatch& outbound);
     int32_t civilization_count() const;
+    void save_state(SaveFileWriter& writer) const;
+    void load_state(SaveFileReader& reader);
 
 private:
     using LandCellCoordinates = std::pair<int32_t, int32_t>;
@@ -88,6 +93,7 @@ private:
     void notice_whether_watched(int32_t civilization_id, MessageBatch& outbound);
     void report_watched_civilization(int32_t civilization_id, MessageBatch& outbound) const;
     void let_ai_ruler_give_orders(int32_t civilization_id, MessageBatch& outbound);
+    void request_land_missing_from_surveys(MessageBatch& outbound) const;
 
     bool is_founded(int32_t civilization_id) const;
     Civilization& civilization_named_by(int32_t civilization_id, const char* message_name);
@@ -110,6 +116,7 @@ private:
     std::vector<Position> watchers;
     ArrivingWatchers arriving_watchers;
     bool watchers_were_replaced_since_last_step = false;
+    bool was_loaded_since_last_step = false;
 };
 
 #endif
