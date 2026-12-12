@@ -16,15 +16,15 @@ public final class TwoRivalsScenario {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String SCENARIO_PROPERTY = "civsim.scenario";
     private static final String SCENARIO_NAME = "two-rivals";
-    private static final int FIRST_SETTLEMENT_X = 24;
-    private static final int FIRST_SETTLEMENT_Z = -8;
-    private static final int SECOND_SETTLEMENT_X = 88;
-    private static final int SECOND_SETTLEMENT_Z = -8;
-    private static final double CAMERA_X = 60.5;
-    private static final double CAMERA_Y = 92;
-    private static final double CAMERA_Z = -36.5;
+    private static final int FIRST_SETTLEMENT_X = -116;
+    private static final int FIRST_SETTLEMENT_Z = -48;
+    private static final int SECOND_SETTLEMENT_X = 52;
+    private static final int SECOND_SETTLEMENT_Z = -48;
+    private static final double CAMERA_X = -26.5;
+    private static final double CAMERA_Y = 122;
+    private static final double CAMERA_Z = -110.5;
     private static final float CAMERA_YAW = 0;
-    private static final float CAMERA_PITCH = 45;
+    private static final float CAMERA_PITCH = 40;
 
     private TwoRivalsScenario() {}
 
