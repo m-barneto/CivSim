@@ -15,6 +15,9 @@ constexpr double CITIZEN_DISTANCE_PER_STEP = 0.25;
 constexpr int32_t STEPS_TO_FELL_A_TREE = 20;
 constexpr int32_t HOUSE_WOOD = 8;
 constexpr int32_t HOUSE_LABOUR_STEPS = 200;
+constexpr int32_t HOUSE_PLOT_CLEARING_LABOUR_STEPS = 100;
+constexpr int32_t HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP = 2;
+constexpr int32_t HOUSE_PLOT_REACH_SOUTH_OF_DOORSTEP = 5;
 constexpr double WATCHED_DISTANCE = 192;
 constexpr int32_t AI_RULER_HOUSE_PLOT_EAST_OF_SETTLEMENT = 6;
 
@@ -50,6 +53,32 @@ Position settlement_position(const Civilization& civilization) {
 
 Position plot_position(const Plot& plot) {
     return Position{static_cast<double>(plot.x), static_cast<double>(plot.z)};
+}
+
+struct PlotBounds {
+    int32_t west_x;
+    int32_t east_x;
+    int32_t north_z;
+    int32_t south_z;
+};
+
+PlotBounds bounds_of(const Plot& plot) {
+    return PlotBounds{
+        plot.x - HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
+        plot.x + HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
+        plot.z,
+        plot.z + HOUSE_PLOT_REACH_SOUTH_OF_DOORSTEP};
+}
+
+bool plots_overlap(const Plot& first, const Plot& second) {
+    PlotBounds first_bounds = bounds_of(first);
+    PlotBounds second_bounds = bounds_of(second);
+    return first_bounds.west_x <= second_bounds.east_x && second_bounds.west_x <= first_bounds.east_x
+        && first_bounds.north_z <= second_bounds.south_z && second_bounds.north_z <= first_bounds.south_z;
+}
+
+bool is_cleared(const Plot& plot) {
+    return plot.clearing_labour_done == HOUSE_PLOT_CLEARING_LABOUR_STEPS;
 }
 
 bool walk_to_destination(Citizen& citizen) {
@@ -212,12 +241,21 @@ void Simulation::set_job_citizens(const civsim_set_job_citizens_message& order, 
 }
 
 void Simulation::place_house_plot(const civsim_place_house_plot_message& order, MessageBatch& outbound) {
-    if (!is_founded(order.civilization_id)) {
+    auto refuse = [&](int32_t reason) {
         outbound.append(CIVSIM_MESSAGE_ORDER_REFUSED, civsim_order_refused_message{
-            CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, order.civilization_id, CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION, 0});
-        return;
+            CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, order.civilization_id, reason, 0});
+    };
+    if (!is_founded(order.civilization_id)) {
+        return refuse(CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION);
     }
-    civilizations[order.civilization_id].plots.push_back(Plot{order.x, order.z});
+    std::vector<Plot>& plots = civilizations[order.civilization_id].plots;
+    Plot house_plot{CIVSIM_PLOT_KIND_HOUSE, order.x, order.z};
+    for (const Plot& marked_plot : plots) {
+        if (plots_overlap(house_plot, marked_plot)) {
+            return refuse(CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT);
+        }
+    }
+    plots.push_back(house_plot);
 }
 
 void Simulation::report_civilization(int32_t civilization_id, MessageBatch& outbound) {
@@ -337,7 +375,8 @@ civsim_plot_message Simulation::plot_message_of(
     return civsim_plot_message{
         civilization_id, plot_id, plot.x, plot.z,
         plot.wood_delivered, HOUSE_WOOD, plot.labour_done, HOUSE_LABOUR_STEPS,
-        stall_reason_of(civilization, plot, survey), 0};
+        stall_reason_of(civilization, plot, survey),
+        plot.kind, plot.clearing_labour_done, HOUSE_PLOT_CLEARING_LABOUR_STEPS};
 }
 
 bool Simulation::is_founded(int32_t civilization_id) const {
@@ -473,6 +512,20 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
             }
             break;
         }
+        case CIVSIM_TASK_WALKING_TO_CLEAR_PLOT:
+            if (has_reached_destination(citizen, civilization.is_watched)) {
+                citizen.task = CIVSIM_TASK_CLEARING_PLOT;
+            }
+            break;
+        case CIVSIM_TASK_CLEARING_PLOT: {
+            Plot& plot = civilization.plots[citizen.plot_id];
+            if (is_cleared(plot)) {
+                citizen.task = CIVSIM_TASK_IDLE;
+            } else {
+                ++plot.clearing_labour_done;
+            }
+            break;
+        }
         default:
             throw std::logic_error("a Citizen has unknown task " + std::to_string(citizen.task));
     }
@@ -489,6 +542,11 @@ void Simulation::choose_task(const Civilization& civilization, Citizen& citizen)
         const Plot& plot = civilization.plots[plot_id];
         if (plot.labour_done == HOUSE_LABOUR_STEPS) {
             continue;
+        }
+        if (!is_cleared(plot)) {
+            citizen.plot_id = plot_id;
+            set_out(citizen, CIVSIM_TASK_WALKING_TO_CLEAR_PLOT, plot_position(plot));
+            return;
         }
         if (plot.wood_delivered == HOUSE_WOOD) {
             citizen.plot_id = plot_id;

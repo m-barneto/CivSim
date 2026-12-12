@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 8
+#define CIVSIM_ENGINE_INTERFACE_VERSION 9
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -54,6 +54,10 @@
 #define CIVSIM_TASK_CARRYING_WOOD_TO_PLOT 5
 #define CIVSIM_TASK_WALKING_TO_PLOT 6
 #define CIVSIM_TASK_BUILDING 7
+#define CIVSIM_TASK_WALKING_TO_CLEAR_PLOT 8
+#define CIVSIM_TASK_CLEARING_PLOT 9
+
+#define CIVSIM_PLOT_KIND_HOUSE 1
 
 #define CIVSIM_STALL_NONE 0
 #define CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES 1
@@ -61,6 +65,7 @@
 #define CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION 1
 #define CIVSIM_REFUSAL_UNKNOWN_JOB 2
 #define CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE 3
+#define CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT 4
 
 #ifdef __cplusplus
 extern "C" {
@@ -163,7 +168,9 @@ typedef struct civsim_plot_message {
     int32_t labour_done;
     int32_t labour_required;
     int32_t stall_reason;
-    int32_t padding;
+    int32_t kind;
+    int32_t clearing_labour_done;
+    int32_t clearing_labour_required;
 } civsim_plot_message;
 
 typedef struct civsim_order_refused_message {

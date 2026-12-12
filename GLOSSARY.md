@@ -60,6 +60,14 @@ _Avoid_: Bot, NPC leader, computer player
 The things a Civilization gathers, makes, stores and consumes, drawn from the simulation's own catalogue rather than from Minecraft's items.
 _Avoid_: Items, resources, materials
 
+**Stockpile**:
+Ground a Ruler marks for storing Goods, usable once Citizens have cleared it; a Settlement's Goods are stored in its Stockpiles and nowhere else.
+_Avoid_: Storage, warehouse, depot, stock (for the place)
+
+**Stock**:
+The amount of one Goods held in a Stockpile.
+_Avoid_: Inventory, supply, stockpile (for the amount)
+
 **Need**:
 Something every Citizen must have: food, water, shelter and education.
 _Avoid_: Stat, requirement
@@ -139,8 +147,16 @@ What is cheaply knowable about the ground around a Settlement without its blocks
 _Avoid_: Terrain data, world data
 
 **Plot**:
-The piece of ground a Civilization assigns to one building, decided before any of its blocks exist.
+The piece of ground a Civilization assigns to one building, Stockpile or Farm, decided before any of its blocks exist.
 _Avoid_: Lot, footprint, tile
+
+**Clear**:
+To ready a Plot's ground for use by labour alone, removing what grows on it and levelling it; no Goods are spent or gained.
+_Avoid_: Prepare, flatten, build (for a Stockpile or Farm)
+
+**Farm**:
+A Plot where Citizens in the farming Job grow food, usable once Cleared.
+_Avoid_: Field, crops, plantation
 
 **Materialize**:
 To make the Minecraft world match what a Civilization has already done there (buildings raised, resources harvested) once that part of the world is present.

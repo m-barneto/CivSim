@@ -50,6 +50,8 @@ public final class Engine {
     public static final int TASK_CARRYING_WOOD_TO_PLOT = 5;
     public static final int TASK_WALKING_TO_PLOT = 6;
     public static final int TASK_BUILDING = 7;
+    public static final int TASK_WALKING_TO_CLEAR_PLOT = 8;
+    public static final int TASK_CLEARING_PLOT = 9;
 
     public static final int STALL_NONE = 0;
     public static final int STALL_LAND_HAS_TOO_FEW_TREES = 1;
@@ -57,6 +59,9 @@ public final class Engine {
     public static final int REFUSAL_UNKNOWN_CIVILIZATION = 1;
     public static final int REFUSAL_UNKNOWN_JOB = 2;
     public static final int REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE = 3;
+    public static final int REFUSAL_PLOT_OVERLAPS_PLOT = 4;
+
+    public static final int PLOT_KIND_HOUSE = 1;
 
     public static final StructLayout MESSAGE_HEADER_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("kind"),
@@ -126,7 +131,9 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("labour_done"),
             ValueLayout.JAVA_INT.withName("labour_required"),
             ValueLayout.JAVA_INT.withName("stall_reason"),
-            ValueLayout.JAVA_INT.withName("padding"));
+            ValueLayout.JAVA_INT.withName("kind"),
+            ValueLayout.JAVA_INT.withName("clearing_labour_done"),
+            ValueLayout.JAVA_INT.withName("clearing_labour_required"));
     public static final StructLayout ORDER_REFUSED_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("order_kind"),
             ValueLayout.JAVA_INT.withName("civilization_id"),
@@ -153,7 +160,7 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
             ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 8;
+    private static final int EXPECTED_INTERFACE_VERSION = 9;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";

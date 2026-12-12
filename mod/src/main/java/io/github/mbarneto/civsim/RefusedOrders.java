@@ -46,6 +46,7 @@ public final class RefusedOrders {
             case Engine.REFUSAL_UNKNOWN_CIVILIZATION -> "there is no such Civilization";
             case Engine.REFUSAL_UNKNOWN_JOB -> "there is no such Job";
             case Engine.REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE -> "the number of Citizens must be between none and all of the Civilization's Citizens";
+            case Engine.REFUSAL_PLOT_OVERLAPS_PLOT -> "the Plot would overlap another Plot";
             default -> throw new IllegalStateException("CivSim engine refused an order for unknown reason " + reason);
         };
     }

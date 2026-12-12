@@ -17,5 +17,5 @@ public record CivilizationReport(
     public record Citizen(int citizenId, double x, double z, int job, int task, int carriedWood) {}
 
     public record Plot(int plotId, int x, int z, int woodDelivered, int woodRequired, int labourDone,
-            int labourRequired, int stallReason) {}
+            int labourRequired, int stallReason, int clearingLabourDone, int clearingLabourRequired) {}
 }

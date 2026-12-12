@@ -766,6 +766,171 @@ void ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
+void house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the_house_still_finishes() {
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    host.fake_land_trees_by_cell = {{{6, -3}, 5}, {{7, -3}, 5}, {{6, -2}, 5}};
+    int32_t untouched_trees = host.fake_land_trees();
+    int32_t civilization_id =
+        host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 110, -34, 0});
+
+    bool saw_clearing_under_way = false;
+    bool was_cleared = false;
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    while (true) {
+        require(Clock::now() < deadline, "the house was not finished before the deadline");
+        CivilizationReport report = host.observe(civilization_id);
+        require(report.plots.size() == 1, "the Civilization does not have exactly the one marked Plot");
+        const civsim_plot_message& plot = report.plots[0];
+        require(plot.kind == CIVSIM_PLOT_KIND_HOUSE, "the marked Plot is not a house Plot");
+        bool is_cleared = plot.clearing_labour_done == plot.clearing_labour_required;
+        if (!is_cleared) {
+            saw_clearing_under_way = saw_clearing_under_way || plot.clearing_labour_done > 0;
+            require(plot.wood_delivered == 0 && plot.labour_done == 0,
+                "the Plot received wood or build labour before it was Cleared");
+            for (const civsim_citizen_message& citizen : report.citizens) {
+                require(citizen.task != CIVSIM_TASK_WALKING_TO_STOCK
+                        && citizen.task != CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
+                        && citizen.task != CIVSIM_TASK_WALKING_TO_PLOT && citizen.task != CIVSIM_TASK_BUILDING,
+                    "a Citizen fetched wood for or built on the Plot before it was Cleared");
+            }
+            int32_t felled_trees = untouched_trees - report.civilization.land_trees;
+            require(report.stored(GRAIN_GOODS_ID) == CARAVAN_GRAIN
+                    && report.stored(WOOD_GOODS_ID) + report.carried_wood() == CARAVAN_WOOD + felled_trees,
+                "Clearing the Plot spent or gained Goods");
+        }
+        if (is_cleared && !was_cleared) {
+            was_cleared = true;
+            std::printf("Plot at (%d, %d) Cleared after %d labour: wood %d of %d, labour %d of %d\n", plot.x, plot.z,
+                plot.clearing_labour_required, plot.wood_delivered, plot.wood_required, plot.labour_done,
+                plot.labour_required);
+            report.print_citizens();
+        }
+        if (plot.labour_done == plot.labour_required) {
+            std::printf("house finished: wood %d of %d, labour %d of %d\n", plot.wood_delivered, plot.wood_required,
+                plot.labour_done, plot.labour_required);
+            require(saw_clearing_under_way, "Clearing was never seen under way, so the test proved less");
+            break;
+        }
+    }
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_out_a_later_order() {
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    int32_t civilization_id =
+        host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 110, -34, 0});
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 114, -29, 0});
+    CivilizationReport after_refusal = host.observe(civilization_id);
+
+    require(host.refusals.size() == 1, "the engine refused " + std::to_string(host.refusals.size())
+        + " orders, expected the one overlapping Plot");
+    const civsim_order_refused_message& refusal = host.refusals[0];
+    std::printf("refused order of kind %d for Civilization %d, reason %d\n", refusal.order_kind,
+        refusal.civilization_id, refusal.reason);
+    require(refusal.order_kind == CIVSIM_MESSAGE_PLACE_HOUSE_PLOT && refusal.civilization_id == civilization_id,
+        "the refusal does not name the order that was refused");
+    require(refusal.reason == CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT, "the refusal does not say the Plot overlaps another");
+    require(after_refusal.civilization.plot_count == 1, "the overlapping Plot was marked");
+
+    int64_t step_after_refusal = host.await_calendar_day();
+    int64_t later_step = step_after_refusal;
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    while (later_step == step_after_refusal) {
+        require(Clock::now() < deadline, "the engine stopped advancing after it refused an order");
+        later_step = host.await_calendar_day();
+    }
+
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 115, -34, 0});
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 110, -28, 0});
+    CivilizationReport after_valid_orders = host.observe(civilization_id);
+    for (const civsim_plot_message& plot : after_valid_orders.plots) {
+        std::printf("Plot %d at (%d, %d)\n", plot.plot_id, plot.x, plot.z);
+    }
+    require(host.refusals.size() == 1, "the engine refused a Plot that only touches another");
+    require(after_valid_orders.civilization.plot_count == 3, "the Plots marked after the refusal were not marked");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots() {
+    constexpr int32_t watched_x = 100;
+    constexpr int32_t unwatched_x = watched_x + 625 * CIVSIM_LAND_CELL_SIZE;
+    constexpr int32_t settlement_z = -40;
+    constexpr int32_t tolerated_clearing_labour_difference = 8;
+    const std::vector<std::pair<int32_t, int32_t>> plot_offsets_from_settlement{{10, 6}, {16, 6}, {10, 13}};
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    host.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
+        civsim_found_civilization_message{watched_x, settlement_z, CIVSIM_RULER_PLAYER, 0});
+    host.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
+        civsim_found_civilization_message{unwatched_x, settlement_z, CIVSIM_RULER_PLAYER, 0});
+    host.send_watchers({{static_cast<double>(watched_x), static_cast<double>(settlement_z)}});
+    int32_t watched_id = host.await_report().civilization.civilization_id;
+    int32_t unwatched_id = host.await_report().civilization.civilization_id;
+    host.exchange();
+    for (auto [civilization_id, settlement_x] :
+            {std::pair{watched_id, watched_x}, std::pair{unwatched_id, unwatched_x}}) {
+        for (auto [offset_x, offset_z] : plot_offsets_from_settlement) {
+            host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{
+                civilization_id, settlement_x + offset_x, settlement_z + offset_z, 0});
+        }
+    }
+
+    auto cleared_plots_of = [](const CivilizationReport& report) {
+        int32_t cleared_plots = 0;
+        for (const civsim_plot_message& plot : report.plots) {
+            cleared_plots += plot.clearing_labour_done == plot.clearing_labour_required ? 1 : 0;
+        }
+        return cleared_plots;
+    };
+    int32_t plot_count = static_cast<int32_t>(plot_offsets_from_settlement.size());
+    bool saw_some_but_not_all_cleared = false;
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    while (true) {
+        require(Clock::now() < deadline, "the two Civilizations did not Clear every Plot before the deadline");
+        host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{watched_id, 0});
+        host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{unwatched_id, 0});
+        int64_t step = host.await_calendar_day();
+        CivilizationReport watched = host.await_report();
+        CivilizationReport unwatched = host.await_report();
+        require(static_cast<int32_t>(watched.plots.size()) == plot_count
+                && static_cast<int32_t>(unwatched.plots.size()) == plot_count,
+            "a Civilization does not have every marked Plot");
+        for (int32_t plot_id = 0; plot_id < plot_count; ++plot_id) {
+            int32_t watched_labour = watched.plots[plot_id].clearing_labour_done;
+            int32_t unwatched_labour = unwatched.plots[plot_id].clearing_labour_done;
+            require(std::abs(watched_labour - unwatched_labour) <= tolerated_clearing_labour_difference,
+                "on step " + std::to_string(step) + " Plot " + std::to_string(plot_id) + " has "
+                    + std::to_string(watched_labour) + " Clearing labour Watched but "
+                    + std::to_string(unwatched_labour) + " unwatched");
+        }
+        int32_t watched_cleared_plots = cleared_plots_of(watched);
+        int32_t unwatched_cleared_plots = cleared_plots_of(unwatched);
+        if (watched_cleared_plots > 0 && watched_cleared_plots < plot_count) {
+            saw_some_but_not_all_cleared = true;
+        }
+        if (watched_cleared_plots == plot_count && unwatched_cleared_plots == plot_count) {
+            std::printf("both Civilizations Cleared all %d Plots by step %lld\n", plot_count,
+                static_cast<long long>(step));
+            require(saw_some_but_not_all_cleared,
+                "no step was seen with only some Plots Cleared, so the test proved less");
+            break;
+        }
+    }
+    require(host.watched_changes.size() == 1 && host.watched_changes[0].civilization_id == watched_id,
+        "exactly the Civilization next to the watcher should have become Watched");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
 const std::map<std::string, void (*)()> TESTS{
     {"calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency",
         calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency},
@@ -789,6 +954,12 @@ const std::map<std::string, void (*)()> TESTS{
         ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders},
     {"ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_comparable_wood",
         ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_comparable_wood},
+    {"house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the_house_still_finishes",
+        house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the_house_still_finishes},
+    {"plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_out_a_later_order",
+        plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_out_a_later_order},
+    {"watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots",
+        watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots},
 };
 
 }

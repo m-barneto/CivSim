@@ -41,8 +41,10 @@ struct Citizen {
 };
 
 struct Plot {
+    int32_t kind;
     int32_t x;
     int32_t z;
+    int32_t clearing_labour_done = 0;
     int32_t wood_delivered = 0;
     int32_t labour_done = 0;
 };

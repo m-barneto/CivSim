@@ -151,7 +151,9 @@ public final class Civilizations {
                         Engine.getInt(plot, layout, "wood_required"),
                         Engine.getInt(plot, layout, "labour_done"),
                         Engine.getInt(plot, layout, "labour_required"),
-                        Engine.getInt(plot, layout, "stall_reason")));
+                        Engine.getInt(plot, layout, "stall_reason"),
+                        Engine.getInt(plot, layout, "clearing_labour_done"),
+                        Engine.getInt(plot, layout, "clearing_labour_required")));
         deliverReportOnceComplete();
     }
 
