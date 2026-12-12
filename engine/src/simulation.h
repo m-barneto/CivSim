@@ -66,10 +66,11 @@ private:
 
     void found_civilization(const civsim_found_civilization_message& order, MessageBatch& outbound);
     void remember_untouched_land_cell(const civsim_land_cell_message& answer);
-    void set_job_citizens(const civsim_set_job_citizens_message& order);
-    void place_house_plot(const civsim_place_house_plot_message& order);
+    void set_job_citizens(const civsim_set_job_citizens_message& order, MessageBatch& outbound);
+    void place_house_plot(const civsim_place_house_plot_message& order, MessageBatch& outbound);
     void report_civilization(int32_t civilization_id, MessageBatch& outbound);
 
+    bool is_founded(int32_t civilization_id) const;
     Civilization& civilization_named_by(int32_t civilization_id, const char* message_name);
     LandSurvey survey_land_of(const Civilization& civilization) const;
     std::optional<Position> nearest_trees(const Civilization& civilization, Position from) const;

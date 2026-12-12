@@ -273,6 +273,7 @@ struct Host {
     std::vector<uint8_t> inbound_batch;
     std::vector<uint8_t> outbound_batch = std::vector<uint8_t>(1 << 20);
     std::deque<CivilizationReport> reports;
+    std::vector<civsim_order_refused_message> refusals;
     std::optional<int64_t> calendar_day;
 
     template <typename Payload>
@@ -349,6 +350,9 @@ struct Host {
                     break;
                 case CIVSIM_MESSAGE_PLOT:
                     reports.back().plots.push_back(read_payload<civsim_plot_message>(offset, header));
+                    break;
+                case CIVSIM_MESSAGE_ORDER_REFUSED:
+                    refusals.push_back(read_payload<civsim_order_refused_message>(offset, header));
                     break;
                 default:
                     fail("the engine sent unknown message kind " + std::to_string(header.kind));
@@ -551,6 +555,76 @@ void house_on_land_without_trees_is_never_finished_and_says_why() {
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
+void refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order() {
+    constexpr int32_t unknown_civilization_id = 7;
+    constexpr int32_t unknown_job = 99;
+    constexpr int32_t wood_gatherers = 2;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    int32_t civilization_id =
+        host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
+
+    const std::vector<civsim_order_refused_message> expected_refusals{
+        {CIVSIM_MESSAGE_SET_JOB_CITIZENS, unknown_civilization_id, CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION, 0},
+        {CIVSIM_MESSAGE_SET_JOB_CITIZENS, civilization_id, CIVSIM_REFUSAL_UNKNOWN_JOB, 0},
+        {CIVSIM_MESSAGE_SET_JOB_CITIZENS, civilization_id, CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE, 0},
+        {CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, unknown_civilization_id, CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION, 0},
+    };
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{unknown_civilization_id, CIVSIM_JOB_GATHER_WOOD, wood_gatherers, 0});
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, unknown_job, wood_gatherers, 0});
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, CARAVAN_SETTLERS + 1, 0});
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{unknown_civilization_id, 110, -34, 0});
+    CivilizationReport after_refusals = host.observe(civilization_id);
+
+    require(host.refusals.size() == expected_refusals.size(), "the engine refused "
+        + std::to_string(host.refusals.size()) + " orders, expected " + std::to_string(expected_refusals.size()));
+    for (size_t refusal_index = 0; refusal_index < expected_refusals.size(); ++refusal_index) {
+        const civsim_order_refused_message& refusal = host.refusals[refusal_index];
+        const civsim_order_refused_message& expected = expected_refusals[refusal_index];
+        std::printf("refused order of kind %d for Civilization %d, reason %d\n", refusal.order_kind,
+            refusal.civilization_id, refusal.reason);
+        require(refusal.order_kind == expected.order_kind && refusal.civilization_id == expected.civilization_id,
+            "refusal " + std::to_string(refusal_index) + " does not name the order that was refused");
+        require(refusal.reason == expected.reason,
+            "refusal " + std::to_string(refusal_index) + " does not give the reason the order was refused");
+    }
+
+    std::printf("after the refusals: %d Plots\n", after_refusals.civilization.plot_count);
+    after_refusals.print_citizens();
+    require(after_refusals.civilization.plot_count == 0, "a refused order placed a Plot");
+    require(after_refusals.civilization.citizen_count == CARAVAN_SETTLERS, "a refused order changed the Citizens");
+    for (const civsim_citizen_message& citizen : after_refusals.citizens) {
+        require(citizen.job == CIVSIM_JOB_NONE, "a refused order gave a Citizen a Job");
+    }
+
+    int64_t step_after_refusals = host.await_calendar_day();
+    int64_t later_step = step_after_refusals;
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    while (later_step == step_after_refusals) {
+        require(Clock::now() < deadline, "the engine stopped advancing after it refused orders");
+        later_step = host.await_calendar_day();
+    }
+    std::printf("the engine advanced from step %lld to step %lld after the refusals\n",
+        static_cast<long long>(step_after_refusals), static_cast<long long>(later_step));
+
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, wood_gatherers, 0});
+    CivilizationReport after_valid_order = host.observe(civilization_id);
+    after_valid_order.print_citizens();
+    int32_t citizens_gathering_wood = 0;
+    for (const civsim_citizen_message& citizen : after_valid_order.citizens) {
+        citizens_gathering_wood += citizen.job == CIVSIM_JOB_GATHER_WOOD ? 1 : 0;
+    }
+    require(citizens_gathering_wood == wood_gatherers, "the valid order sent after the refusals was not carried out");
+    require(host.refusals.size() == expected_refusals.size(), "the engine refused the valid order");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
 const std::map<std::string, void (*)()> TESTS{
     {"calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency",
         calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency},
@@ -568,6 +642,8 @@ const std::map<std::string, void (*)()> TESTS{
         placed_plot_becomes_a_finished_house_and_its_wood_is_consumed},
     {"house_on_land_without_trees_is_never_finished_and_says_why",
         house_on_land_without_trees_is_never_finished_and_says_why},
+    {"refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order",
+        refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order},
 };
 
 }

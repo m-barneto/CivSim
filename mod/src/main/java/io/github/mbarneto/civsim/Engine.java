@@ -84,6 +84,11 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("labour_required"),
             ValueLayout.JAVA_INT.withName("stall_reason"),
             ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout ORDER_REFUSED_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("order_kind"),
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("reason"),
+            ValueLayout.JAVA_INT.withName("padding"));
 
     private static final StructLayout CONFIG_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_LONG.withName("step_nanoseconds"),
@@ -91,7 +96,7 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
             ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 4;
+    private static final int EXPECTED_INTERFACE_VERSION = 5;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
@@ -138,6 +143,7 @@ public final class Engine {
         requireSameSize(libraryPath, library, "civsim_goods_stock_message_size", GOODS_STOCK_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_citizen_message_size", CITIZEN_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_plot_message_size", PLOT_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_order_refused_message_size", ORDER_REFUSED_MESSAGE_LAYOUT);
 
         return new Engine(library);
     }

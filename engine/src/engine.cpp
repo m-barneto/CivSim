@@ -22,6 +22,7 @@ static_assert(sizeof(civsim_civilization_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_goods_stock_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_citizen_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_plot_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_order_refused_message) % PAYLOAD_ALIGNMENT == 0);
 
 int32_t expected_inbound_payload_size(int32_t kind) {
     switch (kind) {

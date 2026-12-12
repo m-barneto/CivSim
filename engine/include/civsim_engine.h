@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 4
+#define CIVSIM_ENGINE_INTERFACE_VERSION 5
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -30,6 +30,7 @@
 #define CIVSIM_MESSAGE_GOODS_STOCK 10
 #define CIVSIM_MESSAGE_CITIZEN 11
 #define CIVSIM_MESSAGE_PLOT 12
+#define CIVSIM_MESSAGE_ORDER_REFUSED 13
 
 #define CIVSIM_LAND_CELL_SIZE 16
 
@@ -47,6 +48,10 @@
 
 #define CIVSIM_STALL_NONE 0
 #define CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES 1
+
+#define CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION 1
+#define CIVSIM_REFUSAL_UNKNOWN_JOB 2
+#define CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE 3
 
 #ifdef __cplusplus
 extern "C" {
@@ -150,6 +155,13 @@ typedef struct civsim_plot_message {
     int32_t padding;
 } civsim_plot_message;
 
+typedef struct civsim_order_refused_message {
+    int32_t order_kind;
+    int32_t civilization_id;
+    int32_t reason;
+    int32_t padding;
+} civsim_order_refused_message;
+
 CIVSIM_ENGINE_API int32_t civsim_engine_interface_version(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_config_size(void);
 CIVSIM_ENGINE_API int32_t civsim_message_header_size(void);
@@ -164,6 +176,7 @@ CIVSIM_ENGINE_API int32_t civsim_civilization_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_goods_stock_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_citizen_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_plot_message_size(void);
+CIVSIM_ENGINE_API int32_t civsim_order_refused_message_size(void);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_civilization_count(void);
 
