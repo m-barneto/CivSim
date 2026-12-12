@@ -46,6 +46,7 @@ foreach(harness_test
     inbound_message_is_observed_and_answered_in_a_later_exchange
     slow_step_does_not_block_exchange
     stop_joins_the_thread_and_starting_twice_is_an_error
+    paused_engine_keeps_its_day_and_resumes_without_catching_up
     founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file
     wood_gatherers_turn_the_trees_of_the_land_into_stored_wood
     placed_plot_becomes_a_finished_house_and_its_wood_is_consumed

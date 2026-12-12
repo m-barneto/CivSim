@@ -113,6 +113,24 @@ int32_t civsim_engine_stop(void) {
     });
 }
 
+int32_t civsim_engine_pause(void) {
+    return report_failure_of("civsim_engine_pause", [] {
+        if (running_engine == nullptr) {
+            throw std::logic_error("the engine is not started");
+        }
+        running_engine->pause();
+    });
+}
+
+int32_t civsim_engine_resume(void) {
+    return report_failure_of("civsim_engine_resume", [] {
+        if (running_engine == nullptr) {
+            throw std::logic_error("the engine is not started");
+        }
+        running_engine->resume();
+    });
+}
+
 int32_t civsim_engine_exchange(
     const uint8_t* inbound_batch,
     int32_t inbound_batch_size,

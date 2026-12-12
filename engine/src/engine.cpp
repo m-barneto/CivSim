@@ -124,7 +124,7 @@ Engine::~Engine() {
         std::lock_guard<std::mutex> lock(exchange_mutex);
         stop_requested = true;
     }
-    stop_signal.notify_all();
+    wake_signal.notify_all();
     tick_thread.join();
 }
 
@@ -155,6 +155,36 @@ void Engine::exchange(
     pending_inbound.insert(pending_inbound.end(), inbound_batch, inbound_batch + inbound_batch_size);
 }
 
+void Engine::pause() {
+    std::lock_guard<std::mutex> lock(exchange_mutex);
+    if (paused) {
+        throw std::logic_error("the engine is already paused");
+    }
+    paused = true;
+    wake_signal.notify_all();
+}
+
+void Engine::resume() {
+    std::lock_guard<std::mutex> lock(exchange_mutex);
+    if (!paused) {
+        throw std::logic_error("the engine is not paused");
+    }
+    paused = false;
+    wake_signal.notify_all();
+}
+
+bool Engine::wait_for_next_step(
+    std::unique_lock<std::mutex>& lock, std::chrono::steady_clock::time_point& next_step_time) {
+    while (wake_signal.wait_until(lock, next_step_time, [this] { return stop_requested || paused; })) {
+        wake_signal.wait(lock, [this] { return stop_requested || !paused; });
+        if (stop_requested) {
+            return false;
+        }
+        next_step_time = std::chrono::steady_clock::now() + step_length;
+    }
+    return true;
+}
+
 void Engine::run() {
     auto next_step_time = std::chrono::steady_clock::now();
     std::vector<uint8_t> inbound_batch;
@@ -162,7 +192,7 @@ void Engine::run() {
         next_step_time += step_length;
         {
             std::unique_lock<std::mutex> lock(exchange_mutex);
-            if (stop_signal.wait_until(lock, next_step_time, [this] { return stop_requested; })) {
+            if (!wait_for_next_step(lock, next_step_time)) {
                 return;
             }
             inbound_batch.clear();

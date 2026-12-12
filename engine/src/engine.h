@@ -28,10 +28,13 @@ public:
         uint8_t* outbound_batch,
         int32_t outbound_batch_capacity,
         int32_t* outbound_batch_size);
+    void pause();
+    void resume();
     int32_t civilization_count() const;
 
 private:
     void run();
+    bool wait_for_next_step(std::unique_lock<std::mutex>& lock, std::chrono::steady_clock::time_point& next_step_time);
     void step(const std::vector<uint8_t>& inbound_batch);
     void stop_after_failed_step(const std::string& failure);
 
@@ -45,8 +48,9 @@ private:
     std::atomic<int32_t> founded_civilization_count{0};
 
     std::mutex exchange_mutex;
-    std::condition_variable stop_signal;
+    std::condition_variable wake_signal;
     bool stop_requested = false;
+    bool paused = false;
     std::vector<uint8_t> pending_inbound;
     std::vector<uint8_t> pending_outbound;
     std::string step_failure;

@@ -197,6 +197,38 @@ void stop_joins_the_thread_and_starting_twice_is_an_error() {
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
+void paused_engine_keeps_its_day_and_resumes_without_catching_up() {
+    constexpr nanoseconds step_length = milliseconds(1);
+    constexpr int64_t steps_per_day = 500;
+    constexpr nanoseconds day_length = step_length * steps_per_day;
+    constexpr nanoseconds paused_length = day_length * 5;
+
+    start_engine(step_length, steps_per_day, nanoseconds(0));
+    require(!exchange(true).has_value(), "the reply came back in the same exchange as the request");
+    int64_t day_before_pause = await_calendar_day();
+
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
+    require(!exchange(true).has_value(), "the reply came back in the same exchange as the request");
+    std::this_thread::sleep_for(paused_length);
+    require(!exchange(false).has_value(), "a paused engine took a step and answered the calendar request");
+    require_ok(civsim_engine_resume(), "civsim_engine_resume");
+
+    int64_t day_after_resume = await_calendar_day();
+    std::printf("day %lld before the pause, day %lld after resuming from a pause %lld days long\n",
+        static_cast<long long>(day_before_pause), static_cast<long long>(day_after_resume),
+        static_cast<long long>(paused_length / day_length));
+    require(day_after_resume == day_before_pause, "the calendar advanced while the engine was paused");
+
+    std::this_thread::sleep_for(day_length * 3 / 2);
+    require(!exchange(true).has_value(), "the reply came back in the same exchange as the request");
+    int64_t day_after_running_on = await_calendar_day();
+    std::printf("day %lld after running on for one and a half days\n", static_cast<long long>(day_after_running_on));
+    require(day_after_running_on == day_before_pause + 1,
+        "the engine did not carry on from the day it paused on at the fixed step");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
 constexpr int32_t GRAIN_GOODS_ID = 0;
 constexpr int32_t WOOD_GOODS_ID = 1;
 constexpr int32_t CARAVAN_SETTLERS = 4;
@@ -526,6 +558,8 @@ const std::map<std::string, void (*)()> TESTS{
         inbound_message_is_observed_and_answered_in_a_later_exchange},
     {"slow_step_does_not_block_exchange", slow_step_does_not_block_exchange},
     {"stop_joins_the_thread_and_starting_twice_is_an_error", stop_joins_the_thread_and_starting_twice_is_an_error},
+    {"paused_engine_keeps_its_day_and_resumes_without_catching_up",
+        paused_engine_keeps_its_day_and_resumes_without_catching_up},
     {"founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file",
         founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file},
     {"wood_gatherers_turn_the_trees_of_the_land_into_stored_wood",

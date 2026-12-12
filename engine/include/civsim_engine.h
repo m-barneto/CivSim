@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 3
+#define CIVSIM_ENGINE_INTERFACE_VERSION 4
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -169,6 +169,8 @@ CIVSIM_ENGINE_API int32_t civsim_engine_civilization_count(void);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_start(const civsim_engine_config* config);
 CIVSIM_ENGINE_API int32_t civsim_engine_stop(void);
+CIVSIM_ENGINE_API int32_t civsim_engine_pause(void);
+CIVSIM_ENGINE_API int32_t civsim_engine_resume(void);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_exchange(
     const uint8_t* inbound_batch,
