@@ -16,9 +16,14 @@ neoForge {
     version = neo_version
 
     runs {
+        client {
+            client()
+        }
         server {
             server()
             programArgument '--nogui'
+        }
+        configureEach {
             systemProperty 'civsim.engine.dir', rootProject.file('engine/build/bin').absolutePath
             systemProperty 'civsim.data.dir', rootProject.file('engine/data').absolutePath
             jvmArgument '--illegal-native-access=allow'
@@ -32,7 +37,7 @@ neoForge {
     }
 }
 
-tasks.named('runServer') {
+tasks.matching { it.name in ['runClient', 'runServer'] }.configureEach {
     dependsOn ':buildEngine'
 }
 
