@@ -2,11 +2,15 @@
 #define CIVSIM_ENGINE_INTERNAL_H
 
 #include "civsim_engine.h"
+#include "message_batch.h"
+#include "simulation.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -24,24 +28,28 @@ public:
         uint8_t* outbound_batch,
         int32_t outbound_batch_capacity,
         int32_t* outbound_batch_size);
+    int32_t civilization_count() const;
 
 private:
     void run();
     void step(const std::vector<uint8_t>& inbound_batch);
-    void emit(int32_t kind, const void* payload, int32_t payload_size);
+    void stop_after_failed_step(const std::string& failure);
 
     const std::chrono::nanoseconds step_length;
     const int64_t steps_per_day;
     const std::chrono::nanoseconds artificial_step_delay;
 
     int64_t steps_taken = 0;
-    std::vector<uint8_t> emitted_during_step;
+    Simulation simulation;
+    MessageBatch emitted_during_step;
+    std::atomic<int32_t> founded_civilization_count{0};
 
     std::mutex exchange_mutex;
     std::condition_variable stop_signal;
     bool stop_requested = false;
     std::vector<uint8_t> pending_inbound;
     std::vector<uint8_t> pending_outbound;
+    std::string step_failure;
 
     std::thread tick_thread;
 };

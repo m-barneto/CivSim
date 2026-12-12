@@ -1,7 +1,9 @@
 #include "engine.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 
@@ -10,11 +12,31 @@ namespace {
 constexpr int32_t HEADER_SIZE = static_cast<int32_t>(sizeof(civsim_message_header));
 constexpr int32_t PAYLOAD_ALIGNMENT = 8;
 static_assert(sizeof(civsim_calendar_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_found_civilization_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_land_request_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_land_cell_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_set_job_citizens_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_place_house_plot_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_civilization_request_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_civilization_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_goods_stock_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_citizen_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_plot_message) % PAYLOAD_ALIGNMENT == 0);
 
 int32_t expected_inbound_payload_size(int32_t kind) {
     switch (kind) {
         case CIVSIM_MESSAGE_CALENDAR_REQUEST:
             return 0;
+        case CIVSIM_MESSAGE_FOUND_CIVILIZATION:
+            return sizeof(civsim_found_civilization_message);
+        case CIVSIM_MESSAGE_LAND_CELL:
+            return sizeof(civsim_land_cell_message);
+        case CIVSIM_MESSAGE_SET_JOB_CITIZENS:
+            return sizeof(civsim_set_job_citizens_message);
+        case CIVSIM_MESSAGE_PLACE_HOUSE_PLOT:
+            return sizeof(civsim_place_house_plot_message);
+        case CIVSIM_MESSAGE_CIVILIZATION_REQUEST:
+            return sizeof(civsim_civilization_request_message);
         default:
             throw std::invalid_argument("inbound batch contains unknown message kind " + std::to_string(kind));
     }
@@ -67,12 +89,21 @@ int32_t size_of_whole_messages_that_fit(const std::vector<uint8_t>& batch, int32
     return static_cast<int32_t>(fitting_size);
 }
 
+std::filesystem::path data_directory_of(const civsim_engine_config& config) {
+    if (config.data_directory_utf8 == nullptr) {
+        throw std::invalid_argument("data_directory_utf8 must not be null");
+    }
+    std::string directory(config.data_directory_utf8);
+    return std::filesystem::path(std::u8string(directory.begin(), directory.end()));
+}
+
 }
 
 Engine::Engine(const civsim_engine_config& config)
     : step_length(config.step_nanoseconds),
       steps_per_day(config.steps_per_day),
-      artificial_step_delay(config.artificial_step_delay_nanoseconds) {
+      artificial_step_delay(config.artificial_step_delay_nanoseconds),
+      simulation(data_directory_of(config)) {
     if (config.step_nanoseconds <= 0) {
         throw std::invalid_argument("step_nanoseconds must be positive, got "
             + std::to_string(config.step_nanoseconds));
@@ -113,6 +144,9 @@ void Engine::exchange(
     }
 
     std::lock_guard<std::mutex> lock(exchange_mutex);
+    if (!step_failure.empty()) {
+        throw std::runtime_error("the engine stopped because " + step_failure);
+    }
     int32_t delivered_size = size_of_whole_messages_that_fit(pending_outbound, outbound_batch_capacity);
     auto delivered_end = pending_outbound.begin() + delivered_size;
     std::copy(pending_outbound.begin(), delivered_end, outbound_batch);
@@ -135,12 +169,29 @@ void Engine::run() {
             inbound_batch.swap(pending_inbound);
         }
 
-        step(inbound_batch);
+        try {
+            step(inbound_batch);
+        } catch (const std::exception& failure) {
+            stop_after_failed_step(failure.what());
+            return;
+        }
 
         std::lock_guard<std::mutex> lock(exchange_mutex);
-        pending_outbound.insert(pending_outbound.end(), emitted_during_step.begin(), emitted_during_step.end());
-        emitted_during_step.clear();
+        pending_outbound.insert(pending_outbound.end(),
+            emitted_during_step.bytes.begin(), emitted_during_step.bytes.end());
+        emitted_during_step.bytes.clear();
     }
+}
+
+void Engine::stop_after_failed_step(const std::string& failure) {
+    std::lock_guard<std::mutex> lock(exchange_mutex);
+    step_failure = "step " + std::to_string(steps_taken) + " failed: " + failure;
+    std::fprintf(stderr, "[civsim_engine] %s\n", step_failure.c_str());
+    std::fflush(stderr);
+}
+
+int32_t Engine::civilization_count() const {
+    return founded_civilization_count;
 }
 
 void Engine::step(const std::vector<uint8_t>& inbound_batch) {
@@ -149,20 +200,16 @@ void Engine::step(const std::vector<uint8_t>& inbound_batch) {
         civsim_message_header header;
         std::memcpy(&header, inbound_batch.data() + offset, HEADER_SIZE);
         if (header.kind == CIVSIM_MESSAGE_CALENDAR_REQUEST) {
-            civsim_calendar_message calendar{steps_taken / steps_per_day};
-            emit(CIVSIM_MESSAGE_CALENDAR, &calendar, sizeof(calendar));
+            emitted_during_step.append(CIVSIM_MESSAGE_CALENDAR, civsim_calendar_message{steps_taken / steps_per_day});
+        } else {
+            simulation.handle_inbound(header.kind, inbound_batch.data() + offset + HEADER_SIZE, emitted_during_step);
         }
         offset += static_cast<size_t>(HEADER_SIZE) + static_cast<size_t>(header.payload_size);
     }
 
+    simulation.advance();
+    founded_civilization_count = simulation.civilization_count();
+
     std::this_thread::sleep_for(artificial_step_delay);
     ++steps_taken;
-}
-
-void Engine::emit(int32_t kind, const void* payload, int32_t payload_size) {
-    civsim_message_header header{kind, payload_size};
-    const uint8_t* header_bytes = reinterpret_cast<const uint8_t*>(&header);
-    const uint8_t* payload_bytes = static_cast<const uint8_t*>(payload);
-    emitted_during_step.insert(emitted_during_step.end(), header_bytes, header_bytes + HEADER_SIZE);
-    emitted_during_step.insert(emitted_during_step.end(), payload_bytes, payload_bytes + payload_size);
 }

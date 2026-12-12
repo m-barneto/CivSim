@@ -46,8 +46,49 @@ int32_t civsim_calendar_message_size(void) {
     return static_cast<int32_t>(sizeof(civsim_calendar_message));
 }
 
+int32_t civsim_found_civilization_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_found_civilization_message));
+}
+
+int32_t civsim_land_request_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_land_request_message));
+}
+
+int32_t civsim_land_cell_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_land_cell_message));
+}
+
+int32_t civsim_set_job_citizens_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_set_job_citizens_message));
+}
+
+int32_t civsim_place_house_plot_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_place_house_plot_message));
+}
+
+int32_t civsim_civilization_request_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_civilization_request_message));
+}
+
+int32_t civsim_civilization_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_civilization_message));
+}
+
+int32_t civsim_goods_stock_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_goods_stock_message));
+}
+
+int32_t civsim_citizen_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_citizen_message));
+}
+
+int32_t civsim_plot_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_plot_message));
+}
+
 int32_t civsim_engine_civilization_count(void) {
-    return 0;
+    std::lock_guard<std::mutex> lock(host_mutex);
+    return running_engine == nullptr ? 0 : running_engine->civilization_count();
 }
 
 int32_t civsim_engine_start(const civsim_engine_config* config) {

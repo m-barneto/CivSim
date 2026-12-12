@@ -20,6 +20,7 @@ neoForge {
             server()
             programArgument '--nogui'
             systemProperty 'civsim.engine.dir', rootProject.file('engine/build/bin').absolutePath
+            systemProperty 'civsim.data.dir', rootProject.file('engine/data').absolutePath
             jvmArgument '--illegal-native-access=allow'
         }
     }

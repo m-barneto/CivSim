@@ -1,0 +1,2 @@
+settlers 5
+goods wood 4

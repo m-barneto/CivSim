@@ -22,15 +22,79 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("payload_size"));
     public static final StructLayout CALENDAR_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_LONG.withName("day"));
+    public static final StructLayout FOUND_CIVILIZATION_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("x"),
+            ValueLayout.JAVA_INT.withName("z"));
+    public static final StructLayout LAND_REQUEST_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("cell_x"),
+            ValueLayout.JAVA_INT.withName("cell_z"),
+            ValueLayout.JAVA_INT.withName("cells_wide"),
+            ValueLayout.JAVA_INT.withName("cells_deep"));
+    public static final StructLayout LAND_CELL_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("cell_x"),
+            ValueLayout.JAVA_INT.withName("cell_z"),
+            ValueLayout.JAVA_INT.withName("biome"),
+            ValueLayout.JAVA_INT.withName("ground_height"),
+            ValueLayout.JAVA_INT.withName("trees"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout SET_JOB_CITIZENS_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("job"),
+            ValueLayout.JAVA_INT.withName("citizen_count"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout PLACE_HOUSE_PLOT_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("x"),
+            ValueLayout.JAVA_INT.withName("z"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout CIVILIZATION_REQUEST_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout CIVILIZATION_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("settlement_x"),
+            ValueLayout.JAVA_INT.withName("settlement_z"),
+            ValueLayout.JAVA_INT.withName("land_trees"),
+            ValueLayout.JAVA_INT.withName("goods_stock_count"),
+            ValueLayout.JAVA_INT.withName("citizen_count"),
+            ValueLayout.JAVA_INT.withName("plot_count"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout GOODS_STOCK_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("goods_id"),
+            ValueLayout.JAVA_INT.withName("amount"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout CITIZEN_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("citizen_id"),
+            ValueLayout.JAVA_DOUBLE.withName("x"),
+            ValueLayout.JAVA_DOUBLE.withName("z"),
+            ValueLayout.JAVA_INT.withName("job"),
+            ValueLayout.JAVA_INT.withName("task"),
+            ValueLayout.JAVA_INT.withName("carried_wood"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout PLOT_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("plot_id"),
+            ValueLayout.JAVA_INT.withName("x"),
+            ValueLayout.JAVA_INT.withName("z"),
+            ValueLayout.JAVA_INT.withName("wood_delivered"),
+            ValueLayout.JAVA_INT.withName("wood_required"),
+            ValueLayout.JAVA_INT.withName("labour_done"),
+            ValueLayout.JAVA_INT.withName("labour_required"),
+            ValueLayout.JAVA_INT.withName("stall_reason"),
+            ValueLayout.JAVA_INT.withName("padding"));
 
     private static final StructLayout CONFIG_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_LONG.withName("step_nanoseconds"),
             ValueLayout.JAVA_LONG.withName("steps_per_day"),
-            ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"));
+            ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
+            ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 2;
+    private static final int EXPECTED_INTERFACE_VERSION = 3;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
+    private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
     private static final String LIBRARY_NAME = "civsim_engine";
     private static final FunctionDescriptor RETURNS_INT = FunctionDescriptor.of(ValueLayout.JAVA_INT);
 
@@ -60,6 +124,16 @@ public final class Engine {
         requireSameSize(libraryPath, library, "civsim_engine_config_size", CONFIG_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_message_header_size", MESSAGE_HEADER_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_calendar_message_size", CALENDAR_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_found_civilization_message_size", FOUND_CIVILIZATION_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_land_request_message_size", LAND_REQUEST_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_land_cell_message_size", LAND_CELL_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_set_job_citizens_message_size", SET_JOB_CITIZENS_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_place_house_plot_message_size", PLACE_HOUSE_PLOT_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_civilization_request_message_size", CIVILIZATION_REQUEST_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_civilization_message_size", CIVILIZATION_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_goods_stock_message_size", GOODS_STOCK_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_citizen_message_size", CITIZEN_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_plot_message_size", PLOT_MESSAGE_LAYOUT);
 
         return new Engine(library);
     }
@@ -74,6 +148,7 @@ public final class Engine {
             config.set(ValueLayout.JAVA_LONG, 0, stepLength.toNanos());
             config.set(ValueLayout.JAVA_LONG, 8, stepsPerDay);
             config.set(ValueLayout.JAVA_LONG, 16, 0L);
+            config.set(ValueLayout.ADDRESS, 24, arena.allocateFrom(locateDataDirectory().toString()));
             requireOk((int) startFunction.invokeExact(config));
         } catch (Throwable failure) {
             throw callFailed(failure);
@@ -133,6 +208,15 @@ public final class Engine {
                     + " (directory taken from system property " + LIBRARY_DIRECTORY_PROPERTY + ")");
         }
         return libraryPath;
+    }
+
+    private static Path locateDataDirectory() {
+        String dataDirectory = System.getProperty(DATA_DIRECTORY_PROPERTY);
+        if (dataDirectory == null) {
+            throw new IllegalStateException("CivSim engine data files cannot be located: system property "
+                    + DATA_DIRECTORY_PROPERTY + " is not set");
+        }
+        return Path.of(dataDirectory).toAbsolutePath();
     }
 
     private static MethodHandle bind(SymbolLookup library, String functionName, FunctionDescriptor descriptor) {
