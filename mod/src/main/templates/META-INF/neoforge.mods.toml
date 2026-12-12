@@ -8,6 +8,9 @@ description='''
 A simulation of rival Civilizations that a player rules one of.
 '''
 
+[[mixins]]
+config="${mod_id}.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId="neoforge"
 type="required"

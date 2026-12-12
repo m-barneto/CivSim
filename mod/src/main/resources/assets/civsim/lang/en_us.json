@@ -1,4 +1,5 @@
 {
   "item.civsim.caravan": "Caravan",
+  "key.civsim.toggle_mouse_capture": "Capture or free the mouse in the CivSim scenario",
   "key.civsim.toggle_status_overlay": "Toggle the CivSim status overlay"
 }

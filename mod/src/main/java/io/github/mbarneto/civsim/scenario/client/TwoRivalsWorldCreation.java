@@ -6,6 +6,7 @@ import io.github.mbarneto.civsim.scenario.TwoRivalsScenario;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.sounds.SoundSource;
@@ -26,10 +27,11 @@ import org.slf4j.Logger;
 public final class TwoRivalsWorldCreation {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String WORLD_NAME = "CivSim two rivals";
+    private static final int VIEW_DISTANCE_CHUNKS = 16;
+    private static final double ENTITY_DISTANCE_SCALING = 5.0;
 
     private static boolean areOptionsSet = !TwoRivalsScenario.isRequested();
     private static boolean isStarted = !TwoRivalsScenario.isRequested();
-    private static boolean isMouseLeftFree = !TwoRivalsScenario.isRequested();
 
     private TwoRivalsWorldCreation() {}
 
@@ -44,21 +46,22 @@ public final class TwoRivalsWorldCreation {
         options.onboardAccessibility = false;
         options.tutorialStep = TutorialSteps.NONE;
         options.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0);
-        LOGGER.info("Scenario options set for this launch only: master volume {}, tutorial {}, pause on lost focus {}",
+        setOrFail(options.renderDistance(), VIEW_DISTANCE_CHUNKS);
+        setOrFail(options.simulationDistance(), VIEW_DISTANCE_CHUNKS);
+        setOrFail(options.entityDistanceScaling(), ENTITY_DISTANCE_SCALING);
+        LOGGER.info("Scenario options set for this launch only: master volume {}, tutorial {}, pause on lost focus {},"
+                        + " render distance {}, simulation distance {}, entity distance scaling {}",
                 options.getSoundSourceVolume(SoundSource.MASTER), options.tutorialStep.getName(),
-                options.pauseOnLostFocus);
+                options.pauseOnLostFocus, options.renderDistance().get(), options.simulationDistance().get(),
+                options.entityDistanceScaling().get());
     }
 
-    @SubscribeEvent
-    public static void leaveTheMouseFreeOnEnteringTheWorld(ClientTickEvent.Pre event) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (isMouseLeftFree || minecraft.player == null || minecraft.gui.screen() != null) {
-            return;
+    private static <T> void setOrFail(OptionInstance<T> option, T wantedValue) {
+        option.set(wantedValue);
+        if (!option.get().equals(wantedValue)) {
+            throw new IllegalStateException("The scenario cannot set " + option + " to " + wantedValue
+                    + "; it is " + option.get());
         }
-        isMouseLeftFree = true;
-        LOGGER.info("Scenario world entered; the mouse is left free (it was {}grabbed, window {}focused)",
-                minecraft.mouseHandler.isMouseGrabbed() ? "" : "not ", minecraft.isWindowActive() ? "" : "not ");
-        minecraft.mouseHandler.releaseMouse();
     }
 
     @SubscribeEvent
