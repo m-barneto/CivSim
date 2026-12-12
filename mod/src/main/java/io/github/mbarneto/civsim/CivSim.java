@@ -2,6 +2,10 @@ package io.github.mbarneto.civsim;
 
 import com.mojang.logging.LogUtils;
 import io.github.mbarneto.civsim.land.LandRequests;
+import io.github.mbarneto.civsim.materialize.HarvestedTrees;
+import io.github.mbarneto.civsim.materialize.Houses;
+import io.github.mbarneto.civsim.watched.CitizenModels;
+import io.github.mbarneto.civsim.watched.Watchers;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -31,6 +35,10 @@ public final class CivSim {
         NeoForge.EVENT_BUS.addListener(civilizations::onServerStopped);
         new RefusedOrders(civilizations, exchange);
         LandRequests.register(exchange);
+        Watchers.register(exchange);
+        CitizenModels.register(exchange);
+        Houses.register(exchange);
+        HarvestedTrees.register(exchange);
 
         goodsCatalogue = GoodsCatalogue.read(Engine.dataDirectory());
     }

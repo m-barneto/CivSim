@@ -21,6 +21,7 @@ struct LandCell {
     int32_t biome;
     int32_t ground_height;
     int32_t trees;
+    int32_t trees_harvested = 0;
 };
 
 struct LandSurvey {
@@ -51,6 +52,16 @@ struct Civilization {
     std::vector<int32_t> stock_by_goods_id;
     std::vector<Citizen> citizens;
     std::vector<Plot> plots;
+    bool is_watched = false;
+};
+
+struct ArrivingWatchers {
+    int32_t expected_count = 0;
+    std::vector<Position> positions;
+
+    bool have_all_arrived() const {
+        return static_cast<int32_t>(positions.size()) == expected_count;
+    }
 };
 
 class Simulation {
@@ -58,7 +69,7 @@ public:
     explicit Simulation(const std::filesystem::path& data_directory);
 
     void handle_inbound(int32_t kind, const uint8_t* payload, MessageBatch& outbound);
-    void advance();
+    void advance(MessageBatch& outbound);
     int32_t civilization_count() const;
 
 private:
@@ -69,6 +80,11 @@ private:
     void set_job_citizens(const civsim_set_job_citizens_message& order, MessageBatch& outbound);
     void place_house_plot(const civsim_place_house_plot_message& order, MessageBatch& outbound);
     void report_civilization(int32_t civilization_id, MessageBatch& outbound);
+    void expect_watchers(const civsim_watchers_message& announcement);
+    void add_arriving_watcher(const civsim_watcher_message& watcher);
+    void replace_watchers_once_all_arrived();
+    void notice_whether_watched(int32_t civilization_id, MessageBatch& outbound);
+    void report_watched_civilization(int32_t civilization_id, MessageBatch& outbound) const;
 
     bool is_founded(int32_t civilization_id) const;
     Civilization& civilization_named_by(int32_t civilization_id, const char* message_name);
@@ -76,6 +92,8 @@ private:
     std::optional<Position> nearest_trees(const Civilization& civilization, Position from) const;
     int32_t wood_still_to_fetch_for(const Civilization& civilization, int32_t plot_id) const;
     int32_t stall_reason_of(const Civilization& civilization, const Plot& plot, const LandSurvey& survey) const;
+    civsim_citizen_message citizen_message_of(int32_t civilization_id, int32_t citizen_id) const;
+    civsim_plot_message plot_message_of(int32_t civilization_id, int32_t plot_id, const LandSurvey& survey) const;
 
     void advance_citizen(Civilization& civilization, Citizen& citizen);
     void choose_task(const Civilization& civilization, Citizen& citizen) const;
@@ -86,6 +104,9 @@ private:
 
     std::map<LandCellCoordinates, LandCell> land;
     std::vector<Civilization> civilizations;
+    std::vector<Position> watchers;
+    ArrivingWatchers arriving_watchers;
+    bool watchers_were_replaced_since_last_step = false;
 };
 
 #endif

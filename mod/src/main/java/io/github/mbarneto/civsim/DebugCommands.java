@@ -24,6 +24,9 @@ public final class DebugCommands {
     private static final String CIVILIZATION_ARGUMENT = "civilization";
     private static final DynamicCommandExceptionType NOT_FOUNDED = new DynamicCommandExceptionType(
             civilizationId -> Component.literal("No Civilization " + civilizationId + " has been founded"));
+    private static final DynamicCommandExceptionType NOT_ITS_RULER = new DynamicCommandExceptionType(
+            civilizationId -> Component.literal("Only the Ruler of Civilization " + civilizationId
+                    + " may give it orders"));
 
     private DebugCommands() {}
 
@@ -40,6 +43,16 @@ public final class DebugCommands {
             throws CommandSyntaxException {
         int civilizationId = IntegerArgument.getInteger(context, CIVILIZATION_ARGUMENT);
         return CivSim.civilizations().byId(civilizationId).orElseThrow(() -> NOT_FOUNDED.create(civilizationId));
+    }
+
+    public static Civilization civilizationArgumentRuledByExecutingPlayer(CommandContext<CommandSourceStack> context)
+            throws CommandSyntaxException {
+        Civilization civilization = civilizationArgument(context);
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        if (!civilization.ruler().equals(new PlayerRuler(player.getUUID()))) {
+            throw NOT_ITS_RULER.create(civilization.id());
+        }
+        return civilization;
     }
 
     @SubscribeEvent

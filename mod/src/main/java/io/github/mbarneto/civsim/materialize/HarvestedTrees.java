@@ -1,0 +1,156 @@
+package io.github.mbarneto.civsim.materialize;
+
+import com.mojang.logging.LogUtils;
+import io.github.mbarneto.civsim.Engine;
+import io.github.mbarneto.civsim.EngineExchange;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.StructLayout;
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import org.slf4j.Logger;
+
+public final class HarvestedTrees {
+    private record LandCellKey(int cellX, int cellZ) {}
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int TREE_REACH = 5;
+
+    private final Map<LandCellKey, Integer> materializedHarvestByCell = new HashMap<>();
+
+    private HarvestedTrees() {}
+
+    public static void register(EngineExchange exchange) {
+        HarvestedTrees harvestedTrees = new HarvestedTrees();
+        exchange.receive(Engine.MESSAGE_HARVESTED_LAND_CELL, Engine.HARVESTED_LAND_CELL_MESSAGE_LAYOUT,
+                harvestedTrees::materializeHarvest);
+        NeoForge.EVENT_BUS.addListener(harvestedTrees::forgetMaterializedHarvest);
+    }
+
+    private void materializeHarvest(MinecraftServer server, MemorySegment harvestedCell) {
+        StructLayout layout = Engine.HARVESTED_LAND_CELL_MESSAGE_LAYOUT;
+        LandCellKey cell = new LandCellKey(Engine.getInt(harvestedCell, layout, "cell_x"),
+                Engine.getInt(harvestedCell, layout, "cell_z"));
+        int treesHarvested = Engine.getInt(harvestedCell, layout, "trees_harvested");
+        int treesToRemove = treesHarvested - materializedHarvestByCell.getOrDefault(cell, 0);
+        if (treesToRemove == 0) {
+            return;
+        }
+        if (treesToRemove < 0) {
+            throw new IllegalStateException("CivSim engine reported " + treesHarvested + " trees harvested in Land cell ("
+                    + cell.cellX() + ", " + cell.cellZ() + "), fewer than the "
+                    + materializedHarvestByCell.get(cell) + " already Materialized there");
+        }
+        ServerLevel level = server.overworld();
+        int westEdge = cell.cellX() * Engine.LAND_CELL_SIZE;
+        int northEdge = cell.cellZ() * Engine.LAND_CELL_SIZE;
+        int eastEdge = westEdge + Engine.LAND_CELL_SIZE - 1;
+        int southEdge = northEdge + Engine.LAND_CELL_SIZE - 1;
+        if (!level.hasChunksAt(westEdge - TREE_REACH, northEdge - TREE_REACH, eastEdge + TREE_REACH,
+                southEdge + TREE_REACH)) {
+            return;
+        }
+
+        int treesRemoved = 0;
+        for (int z = northEdge; z <= southEdge && treesRemoved < treesToRemove; z++) {
+            for (int x = westEdge; x <= eastEdge && treesRemoved < treesToRemove; x++) {
+                if (removeTreeRootedAt(level, x, z)) {
+                    treesRemoved++;
+                }
+            }
+        }
+        materializedHarvestByCell.put(cell, treesHarvested);
+        LOGGER.info("Materialized the harvest of Land cell ({}, {}): removed {} of {} newly harvested trees, {}"
+                + " harvested there in all", cell.cellX(), cell.cellZ(), treesRemoved, treesToRemove, treesHarvested);
+    }
+
+    private void forgetMaterializedHarvest(ServerStoppedEvent event) {
+        materializedHarvestByCell.clear();
+    }
+
+    private static boolean removeTreeRootedAt(ServerLevel level, int x, int z) {
+        BlockPos lowestLog = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z);
+        if (!isLog(level, lowestLog)) {
+            return false;
+        }
+        while (isLog(level, lowestLog.below())) {
+            lowestLog = lowestLog.below();
+        }
+        if (!level.getBlockState(lowestLog.below()).is(BlockTags.DIRT)) {
+            return false;
+        }
+
+        Set<BlockPos> logs = logsConnectedTo(level, lowestLog);
+        Set<BlockPos> leaves = leavesHeldUpBy(level, logs);
+        for (BlockPos leaf : leaves) {
+            level.setBlock(leaf, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        for (BlockPos log : logs) {
+            level.setBlock(log, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        return true;
+    }
+
+    private static Set<BlockPos> logsConnectedTo(ServerLevel level, BlockPos lowestLog) {
+        Set<BlockPos> logs = new LinkedHashSet<>();
+        Queue<BlockPos> unvisited = new ArrayDeque<>();
+        logs.add(lowestLog);
+        unvisited.add(lowestLog);
+        while (!unvisited.isEmpty()) {
+            BlockPos log = unvisited.remove();
+            for (BlockPos neighbour : BlockPos.betweenClosed(log.offset(-1, 0, -1), log.offset(1, 1, 1))) {
+                boolean isWithinReach = Math.abs(neighbour.getX() - lowestLog.getX()) <= TREE_REACH
+                        && Math.abs(neighbour.getZ() - lowestLog.getZ()) <= TREE_REACH;
+                if (isWithinReach && isLog(level, neighbour) && logs.add(neighbour.immutable())) {
+                    unvisited.add(neighbour.immutable());
+                }
+            }
+        }
+        return logs;
+    }
+
+    private static Set<BlockPos> leavesHeldUpBy(ServerLevel level, Set<BlockPos> logs) {
+        Set<BlockPos> leaves = new LinkedHashSet<>();
+        Queue<BlockPos> unvisited = new ArrayDeque<>();
+        for (BlockPos log : logs) {
+            addFartherLeavesAround(level, log, 0, leaves, unvisited);
+        }
+        while (!unvisited.isEmpty()) {
+            BlockPos leaf = unvisited.remove();
+            addFartherLeavesAround(level, leaf, level.getBlockState(leaf).getValue(LeavesBlock.DISTANCE), leaves,
+                    unvisited);
+        }
+        return leaves;
+    }
+
+    private static void addFartherLeavesAround(ServerLevel level, BlockPos centre, int distanceOfCentre,
+            Set<BlockPos> leaves, Queue<BlockPos> unvisited) {
+        for (Direction direction : Direction.values()) {
+            BlockPos neighbour = centre.relative(direction);
+            BlockState state = level.getBlockState(neighbour);
+            if (state.getBlock() instanceof LeavesBlock && !state.getValue(LeavesBlock.PERSISTENT)
+                    && state.getValue(LeavesBlock.DISTANCE) > distanceOfCentre && leaves.add(neighbour)) {
+                unvisited.add(neighbour);
+            }
+        }
+    }
+
+    private static boolean isLog(ServerLevel level, BlockPos position) {
+        return level.getBlockState(position).is(BlockTags.LOGS);
+    }
+}

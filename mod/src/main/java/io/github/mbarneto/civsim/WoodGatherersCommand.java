@@ -25,7 +25,7 @@ public final class WoodGatherersCommand {
     }
 
     private static int orderWoodGatherers(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        Civilization civilization = DebugCommands.civilizationArgument(context);
+        Civilization civilization = DebugCommands.civilizationArgumentRuledByExecutingPlayer(context);
         int citizenCount = IntegerArgument.getInteger(context, "citizens");
         MemorySegment order = CivSim.exchange().queue(Engine.MESSAGE_SET_JOB_CITIZENS,
                 Engine.SET_JOB_CITIZENS_MESSAGE_LAYOUT);

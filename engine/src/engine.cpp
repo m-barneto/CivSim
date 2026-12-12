@@ -23,6 +23,10 @@ static_assert(sizeof(civsim_goods_stock_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_citizen_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_plot_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_order_refused_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_watchers_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_watcher_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_civilization_watched_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_harvested_land_cell_message) % PAYLOAD_ALIGNMENT == 0);
 
 int32_t expected_inbound_payload_size(int32_t kind) {
     switch (kind) {
@@ -38,6 +42,10 @@ int32_t expected_inbound_payload_size(int32_t kind) {
             return sizeof(civsim_place_house_plot_message);
         case CIVSIM_MESSAGE_CIVILIZATION_REQUEST:
             return sizeof(civsim_civilization_request_message);
+        case CIVSIM_MESSAGE_WATCHERS:
+            return sizeof(civsim_watchers_message);
+        case CIVSIM_MESSAGE_WATCHER:
+            return sizeof(civsim_watcher_message);
         default:
             throw std::invalid_argument("inbound batch contains unknown message kind " + std::to_string(kind));
     }
@@ -238,7 +246,7 @@ void Engine::step(const std::vector<uint8_t>& inbound_batch) {
         offset += static_cast<size_t>(HEADER_SIZE) + static_cast<size_t>(header.payload_size);
     }
 
-    simulation.advance();
+    simulation.advance(emitted_during_step);
     founded_civilization_count = simulation.civilization_count();
 
     std::this_thread::sleep_for(artificial_step_delay);
