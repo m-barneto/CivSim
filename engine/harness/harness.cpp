@@ -5,10 +5,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -37,7 +39,8 @@ void require_ok(int32_t status, const char* call) {
 }
 
 void start_engine(nanoseconds step_length, int64_t steps_per_day, nanoseconds artificial_step_delay) {
-    civsim_engine_config config{step_length.count(), steps_per_day, artificial_step_delay.count()};
+    civsim_engine_config config{
+        step_length.count(), steps_per_day, artificial_step_delay.count(), CIVSIM_HARNESS_DATA_DIRECTORY};
     require_ok(civsim_engine_start(&config), "civsim_engine_start");
 }
 
@@ -173,7 +176,7 @@ void stop_joins_the_thread_and_starting_twice_is_an_error() {
 
     start_engine(step_length, 1, nanoseconds(0));
 
-    civsim_engine_config config{nanoseconds(step_length).count(), 1, 0};
+    civsim_engine_config config{nanoseconds(step_length).count(), 1, 0, CIVSIM_HARNESS_DATA_DIRECTORY};
     require(civsim_engine_start(&config) == CIVSIM_ENGINE_ERROR, "starting twice was not an error");
     std::printf("second start reported: %s\n", civsim_engine_last_error());
     require(std::strstr(civsim_engine_last_error(), "already started") != nullptr,
@@ -194,6 +197,328 @@ void stop_joins_the_thread_and_starting_twice_is_an_error() {
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
+constexpr int32_t GRAIN_GOODS_ID = 0;
+constexpr int32_t WOOD_GOODS_ID = 1;
+constexpr int32_t CARAVAN_SETTLERS = 4;
+constexpr int32_t CARAVAN_GRAIN = 7;
+constexpr int32_t CARAVAN_WOOD = 3;
+constexpr nanoseconds FAST_STEP = std::chrono::microseconds(10);
+
+struct CivilizationReport {
+    civsim_civilization_message civilization;
+    std::vector<civsim_goods_stock_message> goods_stocks;
+    std::vector<civsim_citizen_message> citizens;
+    std::vector<civsim_plot_message> plots;
+
+    bool is_complete() const {
+        return static_cast<int32_t>(goods_stocks.size()) == civilization.goods_stock_count
+            && static_cast<int32_t>(citizens.size()) == civilization.citizen_count
+            && static_cast<int32_t>(plots.size()) == civilization.plot_count;
+    }
+
+    int32_t stored(int32_t goods_id) const {
+        return goods_stocks.at(static_cast<size_t>(goods_id)).amount;
+    }
+
+    int32_t carried_wood() const {
+        int32_t carried_wood = 0;
+        for (const civsim_citizen_message& citizen : citizens) {
+            carried_wood += citizen.carried_wood;
+        }
+        return carried_wood;
+    }
+
+    void print_citizens() const {
+        for (const civsim_citizen_message& citizen : citizens) {
+            std::printf("  Citizen %d at (%.2f, %.2f): job %d, task %d, carrying %d wood\n", citizen.citizen_id,
+                citizen.x, citizen.z, citizen.job, citizen.task, citizen.carried_wood);
+        }
+    }
+};
+
+struct Host {
+    std::map<std::pair<int32_t, int32_t>, int32_t> fake_land_trees_by_cell;
+    std::vector<uint8_t> inbound_batch;
+    std::vector<uint8_t> outbound_batch = std::vector<uint8_t>(1 << 20);
+    std::deque<CivilizationReport> reports;
+    std::optional<int64_t> calendar_day;
+
+    template <typename Payload>
+    void send(int32_t kind, const Payload& payload) {
+        civsim_message_header header{kind, static_cast<int32_t>(sizeof(Payload))};
+        const uint8_t* header_bytes = reinterpret_cast<const uint8_t*>(&header);
+        const uint8_t* payload_bytes = reinterpret_cast<const uint8_t*>(&payload);
+        inbound_batch.insert(inbound_batch.end(), header_bytes, header_bytes + sizeof(header));
+        inbound_batch.insert(inbound_batch.end(), payload_bytes, payload_bytes + sizeof(Payload));
+    }
+
+    int32_t fake_land_trees() const {
+        int32_t trees = 0;
+        for (const auto& [cell, trees_in_cell] : fake_land_trees_by_cell) {
+            trees += trees_in_cell;
+        }
+        return trees;
+    }
+
+    void answer_from_fake_land(const civsim_land_request_message& request) {
+        constexpr int32_t fake_biome = 1;
+        constexpr int32_t fake_ground_height = 64;
+        for (int32_t cell_z = request.cell_z; cell_z < request.cell_z + request.cells_deep; ++cell_z) {
+            for (int32_t cell_x = request.cell_x; cell_x < request.cell_x + request.cells_wide; ++cell_x) {
+                auto cell_with_trees = fake_land_trees_by_cell.find({cell_x, cell_z});
+                int32_t trees = cell_with_trees == fake_land_trees_by_cell.end() ? 0 : cell_with_trees->second;
+                send(CIVSIM_MESSAGE_LAND_CELL,
+                    civsim_land_cell_message{cell_x, cell_z, fake_biome, fake_ground_height, trees, 0});
+            }
+        }
+    }
+
+    template <typename Payload>
+    Payload read_payload(int32_t offset, const civsim_message_header& header) {
+        require(header.payload_size == static_cast<int32_t>(sizeof(Payload)),
+            "outbound message of kind " + std::to_string(header.kind) + " has payload size "
+                + std::to_string(header.payload_size));
+        Payload payload;
+        std::memcpy(&payload, outbound_batch.data() + offset + sizeof(header), sizeof(Payload));
+        return payload;
+    }
+
+    void exchange() {
+        int32_t outbound_batch_size = 0;
+        require_ok(
+            civsim_engine_exchange(
+                inbound_batch.data(),
+                static_cast<int32_t>(inbound_batch.size()),
+                outbound_batch.data(),
+                static_cast<int32_t>(outbound_batch.size()),
+                &outbound_batch_size),
+            "civsim_engine_exchange");
+        inbound_batch.clear();
+
+        int32_t offset = 0;
+        while (offset < outbound_batch_size) {
+            civsim_message_header header;
+            std::memcpy(&header, outbound_batch.data() + offset, sizeof(header));
+            switch (header.kind) {
+                case CIVSIM_MESSAGE_CALENDAR:
+                    calendar_day = read_payload<civsim_calendar_message>(offset, header).day;
+                    break;
+                case CIVSIM_MESSAGE_LAND_REQUEST:
+                    answer_from_fake_land(read_payload<civsim_land_request_message>(offset, header));
+                    break;
+                case CIVSIM_MESSAGE_CIVILIZATION:
+                    reports.push_back({read_payload<civsim_civilization_message>(offset, header), {}, {}, {}});
+                    break;
+                case CIVSIM_MESSAGE_GOODS_STOCK:
+                    reports.back().goods_stocks.push_back(read_payload<civsim_goods_stock_message>(offset, header));
+                    break;
+                case CIVSIM_MESSAGE_CITIZEN:
+                    reports.back().citizens.push_back(read_payload<civsim_citizen_message>(offset, header));
+                    break;
+                case CIVSIM_MESSAGE_PLOT:
+                    reports.back().plots.push_back(read_payload<civsim_plot_message>(offset, header));
+                    break;
+                default:
+                    fail("the engine sent unknown message kind " + std::to_string(header.kind));
+            }
+            offset += static_cast<int32_t>(sizeof(header)) + header.payload_size;
+        }
+    }
+
+    CivilizationReport await_report() {
+        Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+        while (reports.empty() || !reports.front().is_complete()) {
+            require(Clock::now() < deadline, "no complete Civilization report came back before the deadline");
+            exchange();
+            std::this_thread::yield();
+        }
+        CivilizationReport report = reports.front();
+        reports.pop_front();
+        return report;
+    }
+
+    CivilizationReport observe(int32_t civilization_id) {
+        send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{civilization_id, 0});
+        return await_report();
+    }
+
+    int64_t await_calendar_day() {
+        Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+        calendar_day.reset();
+        civsim_message_header calendar_request{CIVSIM_MESSAGE_CALENDAR_REQUEST, 0};
+        const uint8_t* request_bytes = reinterpret_cast<const uint8_t*>(&calendar_request);
+        inbound_batch.insert(inbound_batch.end(), request_bytes, request_bytes + sizeof(calendar_request));
+        while (!calendar_day.has_value()) {
+            require(Clock::now() < deadline, "no calendar message came back before the deadline");
+            exchange();
+            std::this_thread::yield();
+        }
+        return *calendar_day;
+    }
+
+    CivilizationReport found_civilization_and_answer_its_land_request(int32_t x, int32_t z) {
+        send(CIVSIM_MESSAGE_FOUND_CIVILIZATION, civsim_found_civilization_message{x, z});
+        CivilizationReport founded = await_report();
+        exchange();
+        return founded;
+    }
+};
+
+void founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file() {
+    constexpr int32_t start_site_x = 100;
+    constexpr int32_t start_site_z = -40;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    CivilizationReport founded = host.found_civilization_and_answer_its_land_request(start_site_x, start_site_z);
+
+    std::printf("data files in %s\n", CIVSIM_HARNESS_DATA_DIRECTORY);
+    std::printf("Civilization %d founded with its Settlement at (%d, %d): %d Citizens, %d grain, %d wood\n",
+        founded.civilization.civilization_id, founded.civilization.settlement_x, founded.civilization.settlement_z,
+        founded.civilization.citizen_count, founded.stored(GRAIN_GOODS_ID), founded.stored(WOOD_GOODS_ID));
+    founded.print_citizens();
+
+    require(civsim_engine_civilization_count() == 1, "the engine does not count one Civilization");
+    require(founded.civilization.settlement_x == start_site_x && founded.civilization.settlement_z == start_site_z,
+        "the Settlement is not at the coordinate the Civilization was founded at");
+    require(founded.civilization.citizen_count == CARAVAN_SETTLERS,
+        "the Civilization does not have the Settlers of the Caravan data file");
+    require(founded.civilization.goods_stock_count == 2, "the stock does not cover the Goods catalogue");
+    require(founded.stored(GRAIN_GOODS_ID) == CARAVAN_GRAIN && founded.stored(WOOD_GOODS_ID) == CARAVAN_WOOD,
+        "the stock does not hold the Goods of the Caravan data file");
+    for (const civsim_citizen_message& citizen : founded.citizens) {
+        require(citizen.x == start_site_x && citizen.z == start_site_z && citizen.task == CIVSIM_TASK_IDLE,
+            "a Settler did not arrive idle at the Settlement");
+    }
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void wood_gatherers_turn_the_trees_of_the_land_into_stored_wood() {
+    constexpr int32_t wood_gatherers = 3;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    host.fake_land_trees_by_cell = {{{6, -3}, 3}, {{7, -3}, 4}, {{5, -4}, 2}};
+    int32_t untouched_trees = host.fake_land_trees();
+    int32_t civilization_id =
+        host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, wood_gatherers, 0});
+
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    int32_t last_printed_stored_wood = -1;
+    while (true) {
+        require(Clock::now() < deadline, "the wood gatherers did not fell every tree before the deadline");
+        CivilizationReport report = host.observe(civilization_id);
+        int32_t felled_trees = untouched_trees - report.civilization.land_trees;
+        int32_t gathered_wood = report.stored(WOOD_GOODS_ID) - CARAVAN_WOOD + report.carried_wood();
+        if (report.stored(WOOD_GOODS_ID) != last_printed_stored_wood) {
+            last_printed_stored_wood = report.stored(WOOD_GOODS_ID);
+            std::printf("stored wood %d (Caravan brought %d), carried wood %d, trees on the Land %d of %d\n",
+                report.stored(WOOD_GOODS_ID), CARAVAN_WOOD, report.carried_wood(), report.civilization.land_trees,
+                untouched_trees);
+            report.print_citizens();
+        }
+        require(felled_trees == gathered_wood, "felled " + std::to_string(felled_trees)
+            + " trees but gathered " + std::to_string(gathered_wood) + " wood");
+        if (report.civilization.land_trees == 0 && report.carried_wood() == 0) {
+            require(report.stored(WOOD_GOODS_ID) == CARAVAN_WOOD + untouched_trees,
+                "the stored wood did not rise by the trees the Land lost");
+            break;
+        }
+    }
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void placed_plot_becomes_a_finished_house_and_its_wood_is_consumed() {
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    host.fake_land_trees_by_cell = {{{6, -3}, 5}, {{7, -3}, 5}, {{6, -2}, 5}};
+    int32_t untouched_trees = host.fake_land_trees();
+    int32_t civilization_id =
+        host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 110, -34, 0});
+
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    int32_t last_printed_wood_delivered = -1;
+    while (true) {
+        require(Clock::now() < deadline, "the house was not finished before the deadline");
+        CivilizationReport report = host.observe(civilization_id);
+        require(report.plots.size() == 1, "the Civilization does not have exactly the one placed Plot");
+        const civsim_plot_message& plot = report.plots[0];
+        bool house_is_finished = plot.labour_done == plot.labour_required;
+        if (plot.wood_delivered != last_printed_wood_delivered || house_is_finished) {
+            last_printed_wood_delivered = plot.wood_delivered;
+            std::printf("Plot at (%d, %d): wood %d of %d, labour %d of %d, stored wood %d\n", plot.x, plot.z,
+                plot.wood_delivered, plot.wood_required, plot.labour_done, plot.labour_required,
+                report.stored(WOOD_GOODS_ID));
+        }
+        require(plot.stall_reason == CIVSIM_STALL_NONE, "the house stalled on Land that has enough trees");
+        require(plot.labour_done == 0 || plot.wood_delivered == plot.wood_required,
+            "Citizens built before all the wood was at the Plot");
+        if (house_is_finished) {
+            int32_t felled_trees = untouched_trees - report.civilization.land_trees;
+            int32_t wood_left = report.stored(WOOD_GOODS_ID) + report.carried_wood();
+            std::printf("house finished: Caravan wood %d + felled trees %d - wood left %d = %d consumed\n",
+                CARAVAN_WOOD, felled_trees, wood_left, CARAVAN_WOOD + felled_trees - wood_left);
+            require(plot.wood_required > CARAVAN_WOOD, "the house needed no gathered wood, so the test proved less");
+            require(CARAVAN_WOOD + felled_trees - wood_left == plot.wood_required,
+                "the wood the house required was not consumed");
+            break;
+        }
+    }
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void house_on_land_without_trees_is_never_finished_and_says_why() {
+    constexpr int64_t steps_to_keep_waiting = 50000;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    int32_t civilization_id =
+        host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
+    host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 110, -34, 0});
+
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    while (true) {
+        require(Clock::now() < deadline, "the Caravan's wood did not reach the Plot before the deadline");
+        CivilizationReport report = host.observe(civilization_id);
+        if (report.plots.size() == 1 && report.plots[0].wood_delivered == CARAVAN_WOOD) {
+            break;
+        }
+    }
+
+    int64_t last_step_to_wait_for = host.await_calendar_day() + steps_to_keep_waiting;
+    int64_t step = 0;
+    while (step < last_step_to_wait_for) {
+        require(Clock::now() < deadline, "the engine did not take the steps to wait for before the deadline");
+        step = host.await_calendar_day();
+    }
+
+    CivilizationReport report = host.observe(civilization_id);
+    const civsim_plot_message& plot = report.plots.at(0);
+    std::printf("%lld steps after the Caravan's wood reached the Plot: wood %d of %d, labour %d of %d, "
+        "stored wood %d, trees on the Land %d, stall reason %d\n",
+        static_cast<long long>(steps_to_keep_waiting), plot.wood_delivered, plot.wood_required, plot.labour_done,
+        plot.labour_required, report.stored(WOOD_GOODS_ID), report.civilization.land_trees, plot.stall_reason);
+    report.print_citizens();
+    require(plot.wood_required * 100 < steps_to_keep_waiting && plot.labour_required * 100 < steps_to_keep_waiting,
+        "the wait was too short to call the house never finished");
+    require(plot.labour_done < plot.labour_required, "the house was finished without the wood it requires");
+    require(plot.wood_delivered == CARAVAN_WOOD, "the Plot holds wood that neither the Caravan nor the Land had");
+    require(plot.stall_reason == CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES,
+        "the Plot does not say that the Land has too few trees");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
 const std::map<std::string, void (*)()> TESTS{
     {"calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency",
         calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency},
@@ -201,6 +526,14 @@ const std::map<std::string, void (*)()> TESTS{
         inbound_message_is_observed_and_answered_in_a_later_exchange},
     {"slow_step_does_not_block_exchange", slow_step_does_not_block_exchange},
     {"stop_joins_the_thread_and_starting_twice_is_an_error", stop_joins_the_thread_and_starting_twice_is_an_error},
+    {"founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file",
+        founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file},
+    {"wood_gatherers_turn_the_trees_of_the_land_into_stored_wood",
+        wood_gatherers_turn_the_trees_of_the_land_into_stored_wood},
+    {"placed_plot_becomes_a_finished_house_and_its_wood_is_consumed",
+        placed_plot_becomes_a_finished_house_and_its_wood_is_consumed},
+    {"house_on_land_without_trees_is_never_finished_and_says_why",
+        house_on_land_without_trees_is_never_finished_and_says_why},
 };
 
 }

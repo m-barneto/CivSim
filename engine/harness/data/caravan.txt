@@ -1,0 +1,3 @@
+settlers 4
+goods grain 7
+goods wood 3

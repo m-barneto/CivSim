@@ -8,7 +8,9 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
 add_library(civsim_engine SHARED
     src/civsim_engine.cpp
+    src/data_files.cpp
     src/engine.cpp
+    src/simulation.cpp
 )
 
 find_package(Threads REQUIRED)
@@ -28,6 +30,8 @@ add_executable(civsim_engine_harness
     harness/harness.cpp
 )
 target_link_libraries(civsim_engine_harness PRIVATE civsim_engine Threads::Threads)
+target_compile_definitions(civsim_engine_harness PRIVATE
+    CIVSIM_HARNESS_DATA_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/harness/data")
 
 set_target_properties(civsim_engine civsim_engine_harness PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CIVSIM_ENGINE_OUTPUT_DIR}"
@@ -42,6 +46,10 @@ foreach(harness_test
     inbound_message_is_observed_and_answered_in_a_later_exchange
     slow_step_does_not_block_exchange
     stop_joins_the_thread_and_starting_twice_is_an_error
+    founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file
+    wood_gatherers_turn_the_trees_of_the_land_into_stored_wood
+    placed_plot_becomes_a_finished_house_and_its_wood_is_consumed
+    house_on_land_without_trees_is_never_finished_and_says_why
 )
     add_test(NAME ${harness_test} COMMAND civsim_engine_harness ${harness_test})
 endforeach()
