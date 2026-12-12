@@ -91,7 +91,7 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
             ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 3;
+    private static final int EXPECTED_INTERFACE_VERSION = 4;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
@@ -101,6 +101,8 @@ public final class Engine {
     private final MethodHandle civilizationCountFunction;
     private final MethodHandle startFunction;
     private final MethodHandle stopFunction;
+    private final MethodHandle pauseFunction;
+    private final MethodHandle resumeFunction;
     private final MethodHandle exchangeFunction;
     private final MethodHandle lastErrorFunction;
 
@@ -109,6 +111,8 @@ public final class Engine {
         startFunction = bind(library, "civsim_engine_start",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
         stopFunction = bind(library, "civsim_engine_stop", RETURNS_INT);
+        pauseFunction = bind(library, "civsim_engine_pause", RETURNS_INT);
+        resumeFunction = bind(library, "civsim_engine_resume", RETURNS_INT);
         exchangeFunction = bind(library, "civsim_engine_exchange",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
                         ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
@@ -157,6 +161,14 @@ public final class Engine {
 
     public void stop() {
         requireOk(callReturningInt(stopFunction));
+    }
+
+    public void pause() {
+        requireOk(callReturningInt(pauseFunction));
+    }
+
+    public void resume() {
+        requireOk(callReturningInt(resumeFunction));
     }
 
     public int exchange(MemorySegment inboundBatch, int inboundBatchSize, MemorySegment outboundBatch,

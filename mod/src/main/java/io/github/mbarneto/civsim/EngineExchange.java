@@ -5,6 +5,7 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.time.Duration;
+import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -17,6 +18,7 @@ public final class EngineExchange {
     private static final long BATCH_CAPACITY = 64 * 1024;
     private static final long HEADER_SIZE = Engine.MESSAGE_HEADER_LAYOUT.byteSize();
     private static final long NO_DAY_LOGGED = -1;
+    private static final int TICKS_PER_SECOND = 20;
 
     private final Engine engine;
     private Arena batchArena;
@@ -24,6 +26,7 @@ public final class EngineExchange {
     private MemorySegment outboundBatch;
     private MemorySegment outboundBatchSize;
     private long lastLoggedDay;
+    private boolean enginePaused;
 
     public EngineExchange(Engine engine) {
         this.engine = engine;
@@ -36,10 +39,17 @@ public final class EngineExchange {
         outboundBatch = batchArena.allocate(BATCH_CAPACITY, Long.BYTES);
         outboundBatchSize = batchArena.allocate(ValueLayout.JAVA_INT);
         lastLoggedDay = NO_DAY_LOGGED;
+        enginePaused = false;
         LOGGER.info("Engine started: one step every {} ms, {} steps per day", STEP_LENGTH.toMillis(), STEPS_PER_DAY);
     }
 
     public void onServerTick(ServerTickEvent.Post event) {
+        if (enginePaused) {
+            engine.resume();
+            enginePaused = false;
+            LOGGER.info("Engine resumed on day {}: the server ticks again", lastLoggedDay);
+        }
+
         inboundBatch.set(ValueLayout.JAVA_INT, 0, Engine.MESSAGE_CALENDAR_REQUEST);
         inboundBatch.set(ValueLayout.JAVA_INT, Integer.BYTES, 0);
         int receivedSize = engine.exchange(inboundBatch, Math.toIntExact(HEADER_SIZE), outboundBatch,
@@ -57,12 +67,26 @@ public final class EngineExchange {
             logDayOnceItChanges(outboundBatch.get(ValueLayout.JAVA_LONG, payloadOffset));
             offset = payloadOffset + payloadSize;
         }
+
+        if (pausesBeforeItsNextTick(event.getServer())) {
+            engine.pause();
+            enginePaused = true;
+            LOGGER.info("Engine paused on day {}: the server is empty and stops ticking", lastLoggedDay);
+        }
     }
 
     public void onServerStopped(ServerStoppedEvent event) {
         engine.stop();
         batchArena.close();
         LOGGER.info("Engine stopped on day {}", lastLoggedDay);
+    }
+
+    private static boolean pausesBeforeItsNextTick(MinecraftServer server) {
+        int emptyTicksBeforePause = server.pauseWhenEmptySeconds() * TICKS_PER_SECOND;
+        return emptyTicksBeforePause > 0
+                && server.getPlayerCount() == 0
+                && !server.tickRateManager().isSprinting()
+                && server.emptyTicks + 1 >= emptyTicksBeforePause;
     }
 
     private void logDayOnceItChanges(long day) {
