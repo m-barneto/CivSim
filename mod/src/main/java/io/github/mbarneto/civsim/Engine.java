@@ -27,6 +27,12 @@ public final class Engine {
     public static final int MESSAGE_CITIZEN = 11;
     public static final int MESSAGE_PLOT = 12;
     public static final int MESSAGE_ORDER_REFUSED = 13;
+    public static final int MESSAGE_WATCHERS = 14;
+    public static final int MESSAGE_WATCHER = 15;
+    public static final int MESSAGE_CIVILIZATION_WATCHED = 16;
+    public static final int MESSAGE_WATCHED_CITIZEN = 17;
+    public static final int MESSAGE_WATCHED_PLOT = 18;
+    public static final int MESSAGE_HARVESTED_LAND_CELL = 19;
 
     public static final int LAND_CELL_SIZE = 16;
 
@@ -121,6 +127,20 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("civilization_id"),
             ValueLayout.JAVA_INT.withName("reason"),
             ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout WATCHERS_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("watcher_count"),
+            ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout WATCHER_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_DOUBLE.withName("x"),
+            ValueLayout.JAVA_DOUBLE.withName("z"));
+    public static final StructLayout CIVILIZATION_WATCHED_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("is_watched"));
+    public static final StructLayout HARVESTED_LAND_CELL_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("cell_x"),
+            ValueLayout.JAVA_INT.withName("cell_z"),
+            ValueLayout.JAVA_INT.withName("trees_harvested"),
+            ValueLayout.JAVA_INT.withName("padding"));
 
     private static final StructLayout CONFIG_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_LONG.withName("step_nanoseconds"),
@@ -128,7 +148,7 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
             ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 5;
+    private static final int EXPECTED_INTERFACE_VERSION = 6;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
@@ -176,6 +196,10 @@ public final class Engine {
         requireSameSize(libraryPath, library, "civsim_citizen_message_size", CITIZEN_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_plot_message_size", PLOT_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_order_refused_message_size", ORDER_REFUSED_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_watchers_message_size", WATCHERS_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_watcher_message_size", WATCHER_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_civilization_watched_message_size", CIVILIZATION_WATCHED_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_harvested_land_cell_message_size", HARVESTED_LAND_CELL_MESSAGE_LAYOUT);
 
         return new Engine(library);
     }
@@ -190,6 +214,10 @@ public final class Engine {
 
     public static void setInt(MemorySegment payload, StructLayout layout, String fieldName, int value) {
         payload.set(ValueLayout.JAVA_INT, fieldOffset(layout, fieldName), value);
+    }
+
+    public static void setDouble(MemorySegment payload, StructLayout layout, String fieldName, double value) {
+        payload.set(ValueLayout.JAVA_DOUBLE, fieldOffset(layout, fieldName), value);
     }
 
     public static Path dataDirectory() {

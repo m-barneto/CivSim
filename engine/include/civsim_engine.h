@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 5
+#define CIVSIM_ENGINE_INTERFACE_VERSION 6
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -31,6 +31,12 @@
 #define CIVSIM_MESSAGE_CITIZEN 11
 #define CIVSIM_MESSAGE_PLOT 12
 #define CIVSIM_MESSAGE_ORDER_REFUSED 13
+#define CIVSIM_MESSAGE_WATCHERS 14
+#define CIVSIM_MESSAGE_WATCHER 15
+#define CIVSIM_MESSAGE_CIVILIZATION_WATCHED 16
+#define CIVSIM_MESSAGE_WATCHED_CITIZEN 17
+#define CIVSIM_MESSAGE_WATCHED_PLOT 18
+#define CIVSIM_MESSAGE_HARVESTED_LAND_CELL 19
 
 #define CIVSIM_LAND_CELL_SIZE 16
 
@@ -162,6 +168,28 @@ typedef struct civsim_order_refused_message {
     int32_t padding;
 } civsim_order_refused_message;
 
+typedef struct civsim_watchers_message {
+    int32_t watcher_count;
+    int32_t padding;
+} civsim_watchers_message;
+
+typedef struct civsim_watcher_message {
+    double x;
+    double z;
+} civsim_watcher_message;
+
+typedef struct civsim_civilization_watched_message {
+    int32_t civilization_id;
+    int32_t is_watched;
+} civsim_civilization_watched_message;
+
+typedef struct civsim_harvested_land_cell_message {
+    int32_t cell_x;
+    int32_t cell_z;
+    int32_t trees_harvested;
+    int32_t padding;
+} civsim_harvested_land_cell_message;
+
 CIVSIM_ENGINE_API int32_t civsim_engine_interface_version(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_config_size(void);
 CIVSIM_ENGINE_API int32_t civsim_message_header_size(void);
@@ -177,6 +205,10 @@ CIVSIM_ENGINE_API int32_t civsim_goods_stock_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_citizen_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_plot_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_order_refused_message_size(void);
+CIVSIM_ENGINE_API int32_t civsim_watchers_message_size(void);
+CIVSIM_ENGINE_API int32_t civsim_watcher_message_size(void);
+CIVSIM_ENGINE_API int32_t civsim_civilization_watched_message_size(void);
+CIVSIM_ENGINE_API int32_t civsim_harvested_land_cell_message_size(void);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_civilization_count(void);
 

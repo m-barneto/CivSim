@@ -90,6 +90,22 @@ int32_t civsim_order_refused_message_size(void) {
     return static_cast<int32_t>(sizeof(civsim_order_refused_message));
 }
 
+int32_t civsim_watchers_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_watchers_message));
+}
+
+int32_t civsim_watcher_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_watcher_message));
+}
+
+int32_t civsim_civilization_watched_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_civilization_watched_message));
+}
+
+int32_t civsim_harvested_land_cell_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_harvested_land_cell_message));
+}
+
 int32_t civsim_engine_civilization_count(void) {
     std::lock_guard<std::mutex> lock(host_mutex);
     return running_engine == nullptr ? 0 : running_engine->civilization_count();

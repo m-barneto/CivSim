@@ -4,6 +4,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -13,6 +14,7 @@ constexpr double CITIZEN_DISTANCE_PER_STEP = 0.25;
 constexpr int32_t STEPS_TO_FELL_A_TREE = 20;
 constexpr int32_t HOUSE_WOOD = 8;
 constexpr int32_t HOUSE_LABOUR_STEPS = 200;
+constexpr double WATCHED_DISTANCE = 192;
 
 template <typename Payload>
 Payload read_payload(const uint8_t* payload_bytes) {
@@ -90,16 +92,30 @@ void Simulation::handle_inbound(int32_t kind, const uint8_t* payload, MessageBat
         case CIVSIM_MESSAGE_CIVILIZATION_REQUEST:
             report_civilization(read_payload<civsim_civilization_request_message>(payload).civilization_id, outbound);
             break;
+        case CIVSIM_MESSAGE_WATCHERS:
+            expect_watchers(read_payload<civsim_watchers_message>(payload));
+            break;
+        case CIVSIM_MESSAGE_WATCHER:
+            add_arriving_watcher(read_payload<civsim_watcher_message>(payload));
+            break;
         default:
             throw std::logic_error("the simulation was handed inbound message kind " + std::to_string(kind)
                 + ", which it does not handle");
     }
 }
 
-void Simulation::advance() {
-    for (Civilization& civilization : civilizations) {
+void Simulation::advance(MessageBatch& outbound) {
+    bool watchers_were_replaced = std::exchange(watchers_were_replaced_since_last_step, false);
+    for (int32_t civilization_id = 0; civilization_id < civilization_count(); ++civilization_id) {
+        Civilization& civilization = civilizations[civilization_id];
+        if (watchers_were_replaced) {
+            notice_whether_watched(civilization_id, outbound);
+        }
         for (Citizen& citizen : civilization.citizens) {
             advance_citizen(civilization, citizen);
+        }
+        if (watchers_were_replaced && civilization.is_watched) {
+            report_watched_civilization(civilization_id, outbound);
         }
     }
 }
@@ -180,18 +196,90 @@ void Simulation::report_civilization(int32_t civilization_id, MessageBatch& outb
             civilization_id, goods_id, civilization.stock_by_goods_id[goods_id], 0});
     }
     for (int32_t citizen_id = 0; citizen_id < static_cast<int32_t>(civilization.citizens.size()); ++citizen_id) {
-        const Citizen& citizen = civilization.citizens[citizen_id];
-        outbound.append(CIVSIM_MESSAGE_CITIZEN, civsim_citizen_message{
-            civilization_id, citizen_id, citizen.position.x, citizen.position.z,
-            citizen.job, citizen.task, citizen.carried_wood, 0});
+        outbound.append(CIVSIM_MESSAGE_CITIZEN, citizen_message_of(civilization_id, citizen_id));
     }
     for (int32_t plot_id = 0; plot_id < static_cast<int32_t>(civilization.plots.size()); ++plot_id) {
-        const Plot& plot = civilization.plots[plot_id];
-        outbound.append(CIVSIM_MESSAGE_PLOT, civsim_plot_message{
-            civilization_id, plot_id, plot.x, plot.z,
-            plot.wood_delivered, HOUSE_WOOD, plot.labour_done, HOUSE_LABOUR_STEPS,
-            stall_reason_of(civilization, plot, survey), 0});
+        outbound.append(CIVSIM_MESSAGE_PLOT, plot_message_of(civilization_id, plot_id, survey));
     }
+}
+
+void Simulation::expect_watchers(const civsim_watchers_message& announcement) {
+    if (!arriving_watchers.have_all_arrived()) {
+        throw std::invalid_argument("a new set of watchers was announced after only "
+            + std::to_string(arriving_watchers.positions.size()) + " of the "
+            + std::to_string(arriving_watchers.expected_count) + " watchers of the previous set arrived");
+    }
+    if (announcement.watcher_count < 0) {
+        throw std::invalid_argument("a set of watchers was announced with the negative count "
+            + std::to_string(announcement.watcher_count));
+    }
+    arriving_watchers = ArrivingWatchers{announcement.watcher_count, {}};
+    replace_watchers_once_all_arrived();
+}
+
+void Simulation::add_arriving_watcher(const civsim_watcher_message& watcher) {
+    if (arriving_watchers.have_all_arrived()) {
+        throw std::invalid_argument("a watcher arrived outside an announced set of watchers");
+    }
+    arriving_watchers.positions.push_back(Position{watcher.x, watcher.z});
+    replace_watchers_once_all_arrived();
+}
+
+void Simulation::replace_watchers_once_all_arrived() {
+    if (arriving_watchers.have_all_arrived()) {
+        watchers = arriving_watchers.positions;
+        watchers_were_replaced_since_last_step = true;
+    }
+}
+
+void Simulation::notice_whether_watched(int32_t civilization_id, MessageBatch& outbound) {
+    Civilization& civilization = civilizations[civilization_id];
+    bool is_watched = false;
+    for (const Position& watcher : watchers) {
+        is_watched = is_watched || std::hypot(watcher.x - civilization.settlement_x,
+            watcher.z - civilization.settlement_z) <= WATCHED_DISTANCE;
+    }
+    if (is_watched != civilization.is_watched) {
+        civilization.is_watched = is_watched;
+        outbound.append(CIVSIM_MESSAGE_CIVILIZATION_WATCHED,
+            civsim_civilization_watched_message{civilization_id, is_watched ? 1 : 0});
+    }
+}
+
+void Simulation::report_watched_civilization(int32_t civilization_id, MessageBatch& outbound) const {
+    const Civilization& civilization = civilizations[civilization_id];
+    LandSurvey survey = survey_land_of(civilization);
+
+    for (int32_t citizen_id = 0; citizen_id < static_cast<int32_t>(civilization.citizens.size()); ++citizen_id) {
+        outbound.append(CIVSIM_MESSAGE_WATCHED_CITIZEN, citizen_message_of(civilization_id, citizen_id));
+    }
+    for (int32_t plot_id = 0; plot_id < static_cast<int32_t>(civilization.plots.size()); ++plot_id) {
+        outbound.append(CIVSIM_MESSAGE_WATCHED_PLOT, plot_message_of(civilization_id, plot_id, survey));
+    }
+    for_each_land_cell_of(civilization, [&](int32_t cell_x, int32_t cell_z) {
+        auto known_cell = land.find({cell_x, cell_z});
+        if (known_cell != land.end() && known_cell->second.trees_harvested > 0) {
+            outbound.append(CIVSIM_MESSAGE_HARVESTED_LAND_CELL, civsim_harvested_land_cell_message{
+                cell_x, cell_z, known_cell->second.trees_harvested, 0});
+        }
+    });
+}
+
+civsim_citizen_message Simulation::citizen_message_of(int32_t civilization_id, int32_t citizen_id) const {
+    const Citizen& citizen = civilizations[civilization_id].citizens[citizen_id];
+    return civsim_citizen_message{
+        civilization_id, citizen_id, citizen.position.x, citizen.position.z,
+        citizen.job, citizen.task, citizen.carried_wood, 0};
+}
+
+civsim_plot_message Simulation::plot_message_of(
+        int32_t civilization_id, int32_t plot_id, const LandSurvey& survey) const {
+    const Civilization& civilization = civilizations[civilization_id];
+    const Plot& plot = civilization.plots[plot_id];
+    return civsim_plot_message{
+        civilization_id, plot_id, plot.x, plot.z,
+        plot.wood_delivered, HOUSE_WOOD, plot.labour_done, HOUSE_LABOUR_STEPS,
+        stall_reason_of(civilization, plot, survey), 0};
 }
 
 bool Simulation::is_founded(int32_t civilization_id) const {
@@ -281,6 +369,7 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
                 citizen.task = CIVSIM_TASK_IDLE;
             } else if (++citizen.felling_steps_done == STEPS_TO_FELL_A_TREE) {
                 --cell.trees;
+                ++cell.trees_harvested;
                 citizen.carried_wood = 1;
                 set_out(citizen, CIVSIM_TASK_CARRYING_WOOD_TO_STOCK, settlement_position(civilization));
             }
