@@ -52,6 +52,8 @@ foreach(harness_test
     placed_plot_becomes_a_finished_house_and_its_wood_is_consumed
     house_on_land_without_trees_is_never_finished_and_says_why
     refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order
+    ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders
+    ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_comparable_wood
 )
     add_test(NAME ${harness_test} COMMAND civsim_engine_harness ${harness_test})
 endforeach()

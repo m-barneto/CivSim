@@ -274,6 +274,8 @@ struct Host {
     std::vector<uint8_t> outbound_batch = std::vector<uint8_t>(1 << 20);
     std::deque<CivilizationReport> reports;
     std::vector<civsim_order_refused_message> refusals;
+    std::vector<civsim_civilization_watched_message> watched_changes;
+    std::map<int32_t, int32_t> watched_citizen_reports_by_civilization;
     std::optional<int64_t> calendar_day;
 
     template <typename Payload>
@@ -354,6 +356,19 @@ struct Host {
                 case CIVSIM_MESSAGE_ORDER_REFUSED:
                     refusals.push_back(read_payload<civsim_order_refused_message>(offset, header));
                     break;
+                case CIVSIM_MESSAGE_CIVILIZATION_WATCHED:
+                    watched_changes.push_back(read_payload<civsim_civilization_watched_message>(offset, header));
+                    break;
+                case CIVSIM_MESSAGE_WATCHED_CITIZEN:
+                    ++watched_citizen_reports_by_civilization[
+                        read_payload<civsim_citizen_message>(offset, header).civilization_id];
+                    break;
+                case CIVSIM_MESSAGE_WATCHED_PLOT:
+                    read_payload<civsim_plot_message>(offset, header);
+                    break;
+                case CIVSIM_MESSAGE_HARVESTED_LAND_CELL:
+                    read_payload<civsim_harvested_land_cell_message>(offset, header);
+                    break;
                 default:
                     fail("the engine sent unknown message kind " + std::to_string(header.kind));
             }
@@ -392,8 +407,16 @@ struct Host {
         return *calendar_day;
     }
 
-    CivilizationReport found_civilization_and_answer_its_land_request(int32_t x, int32_t z) {
-        send(CIVSIM_MESSAGE_FOUND_CIVILIZATION, civsim_found_civilization_message{x, z});
+    void send_watchers(const std::vector<civsim_watcher_message>& watchers) {
+        send(CIVSIM_MESSAGE_WATCHERS, civsim_watchers_message{static_cast<int32_t>(watchers.size()), 0});
+        for (const civsim_watcher_message& watcher : watchers) {
+            send(CIVSIM_MESSAGE_WATCHER, watcher);
+        }
+    }
+
+    CivilizationReport found_civilization_and_answer_its_land_request(
+            int32_t x, int32_t z, int32_t ruler = CIVSIM_RULER_PLAYER) {
+        send(CIVSIM_MESSAGE_FOUND_CIVILIZATION, civsim_found_civilization_message{x, z, ruler, 0});
         CivilizationReport founded = await_report();
         exchange();
         return founded;
@@ -625,6 +648,124 @@ void refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_o
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
+void ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders() {
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    host.fake_land_trees_by_cell = {{{6, -3}, 5}, {{7, -3}, 5}, {{6, -2}, 5}};
+    int32_t civilization_id =
+        host.found_civilization_and_answer_its_land_request(100, -40, CIVSIM_RULER_AI).civilization.civilization_id;
+
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    int32_t last_printed_wood_delivered = -1;
+    while (true) {
+        require(Clock::now() < deadline, "the AI Ruler's house was not finished before the deadline");
+        CivilizationReport report = host.observe(civilization_id);
+        if (report.plots.empty()) {
+            continue;
+        }
+        require(report.plots.size() == 1, "the AI Ruler placed more than one Plot");
+        const civsim_plot_message& plot = report.plots[0];
+        bool house_is_finished = plot.labour_done == plot.labour_required;
+        if (plot.wood_delivered != last_printed_wood_delivered || house_is_finished) {
+            last_printed_wood_delivered = plot.wood_delivered;
+            std::printf("Plot the AI Ruler placed at (%d, %d): wood %d of %d, labour %d of %d, stored wood %d\n",
+                plot.x, plot.z, plot.wood_delivered, plot.wood_required, plot.labour_done, plot.labour_required,
+                report.stored(WOOD_GOODS_ID));
+        }
+        require(plot.stall_reason == CIVSIM_STALL_NONE, "the AI Ruler's house stalled on Land that has enough trees");
+        if (house_is_finished) {
+            report.print_citizens();
+            int32_t wood_gatherers = 0;
+            for (const civsim_citizen_message& citizen : report.citizens) {
+                wood_gatherers += citizen.job == CIVSIM_JOB_GATHER_WOOD ? 1 : 0;
+            }
+            require(wood_gatherers > 0, "the AI Ruler set no Citizens to gather wood");
+            require(plot.wood_required > CARAVAN_WOOD, "the house needed no gathered wood, so the test proved less");
+            break;
+        }
+    }
+    require(host.refusals.empty(), "the engine refused an order of the AI Ruler");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_comparable_wood() {
+    constexpr int32_t watched_x = 100;
+    constexpr int32_t unwatched_x = watched_x + 625 * CIVSIM_LAND_CELL_SIZE;
+    constexpr int32_t settlement_z = -40;
+    constexpr int32_t tolerated_wood_difference = 1;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    Host host;
+    for (int32_t first_cell_x : {6, 631}) {
+        host.fake_land_trees_by_cell[{first_cell_x, -3}] = 9;
+        host.fake_land_trees_by_cell[{first_cell_x + 1, -3}] = 9;
+        host.fake_land_trees_by_cell[{first_cell_x, -2}] = 9;
+    }
+    host.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
+        civsim_found_civilization_message{watched_x, settlement_z, CIVSIM_RULER_AI, 0});
+    host.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
+        civsim_found_civilization_message{unwatched_x, settlement_z, CIVSIM_RULER_AI, 0});
+    host.send_watchers({{static_cast<double>(watched_x), static_cast<double>(settlement_z)}});
+    int32_t watched_id = host.await_report().civilization.civilization_id;
+    int32_t unwatched_id = host.await_report().civilization.civilization_id;
+    host.exchange();
+
+    auto house_is_finished = [](const CivilizationReport& report) {
+        return report.plots.size() == 1 && report.plots[0].labour_done == report.plots[0].labour_required;
+    };
+    auto wood_of = [](const CivilizationReport& report) {
+        return report.stored(WOOD_GOODS_ID) + report.carried_wood();
+    };
+    std::optional<int64_t> watched_finished_on_step;
+    std::optional<int64_t> unwatched_finished_on_step;
+    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
+    while (true) {
+        require(Clock::now() < deadline, "the two houses were not both finished before the deadline");
+        host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{watched_id, 0});
+        host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{unwatched_id, 0});
+        int64_t step = host.await_calendar_day();
+        CivilizationReport watched = host.await_report();
+        CivilizationReport unwatched = host.await_report();
+        if (house_is_finished(watched) && !watched_finished_on_step.has_value()) {
+            watched_finished_on_step = step;
+        }
+        if (house_is_finished(unwatched) && !unwatched_finished_on_step.has_value()) {
+            unwatched_finished_on_step = step;
+        }
+        if (!watched_finished_on_step.has_value() || !unwatched_finished_on_step.has_value()) {
+            continue;
+        }
+        std::printf("Watched house finished by step %lld, unwatched house by step %lld\n",
+            static_cast<long long>(*watched_finished_on_step), static_cast<long long>(*unwatched_finished_on_step));
+        std::printf("on step %lld: Watched wood %d (stored %d), %d trees left; unwatched wood %d (stored %d), "
+            "%d trees left\n", static_cast<long long>(step), wood_of(watched), watched.stored(WOOD_GOODS_ID),
+            watched.civilization.land_trees, wood_of(unwatched), unwatched.stored(WOOD_GOODS_ID),
+            unwatched.civilization.land_trees);
+        std::printf("Watched Civilization %d:\n", watched_id);
+        watched.print_citizens();
+        std::printf("unwatched Civilization %d:\n", unwatched_id);
+        unwatched.print_citizens();
+        require(std::abs(wood_of(watched) - wood_of(unwatched)) <= tolerated_wood_difference,
+            "the Watched and unwatched Civilizations do not hold comparable wood");
+        require(watched.civilization.land_trees > 0 && unwatched.civilization.land_trees > 0,
+            "a Land ran out of trees, so the wood comparison proved less");
+        break;
+    }
+
+    std::printf("watched changes: %zu, Watched Citizen reports: %d for the Watched Civilization, %d for the other\n",
+        host.watched_changes.size(), host.watched_citizen_reports_by_civilization[watched_id],
+        host.watched_citizen_reports_by_civilization[unwatched_id]);
+    require(host.watched_changes.size() == 1 && host.watched_changes[0].civilization_id == watched_id
+            && host.watched_changes[0].is_watched == 1,
+        "exactly the Civilization next to the watcher should have become Watched");
+    require(host.watched_citizen_reports_by_civilization[watched_id] > 0
+            && host.watched_citizen_reports_by_civilization[unwatched_id] == 0,
+        "only the Watched Civilization should have reported its Citizens as Watched");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
 const std::map<std::string, void (*)()> TESTS{
     {"calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency",
         calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency},
@@ -644,6 +785,10 @@ const std::map<std::string, void (*)()> TESTS{
         house_on_land_without_trees_is_never_finished_and_says_why},
     {"refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order",
         refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order},
+    {"ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders",
+        ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders},
+    {"ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_comparable_wood",
+        ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_comparable_wood},
 };
 
 }

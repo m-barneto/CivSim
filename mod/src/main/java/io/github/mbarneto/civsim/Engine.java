@@ -36,6 +36,9 @@ public final class Engine {
 
     public static final int LAND_CELL_SIZE = 16;
 
+    public static final int RULER_PLAYER = 1;
+    public static final int RULER_AI = 2;
+
     public static final int JOB_NONE = 0;
     public static final int JOB_GATHER_WOOD = 1;
 
@@ -62,7 +65,9 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("day"));
     public static final StructLayout FOUND_CIVILIZATION_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("x"),
-            ValueLayout.JAVA_INT.withName("z"));
+            ValueLayout.JAVA_INT.withName("z"),
+            ValueLayout.JAVA_INT.withName("ruler"),
+            ValueLayout.JAVA_INT.withName("padding"));
     public static final StructLayout LAND_REQUEST_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("cell_x"),
             ValueLayout.JAVA_INT.withName("cell_z"),
@@ -148,7 +153,7 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
             ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 6;
+    private static final int EXPECTED_INTERFACE_VERSION = 7;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
