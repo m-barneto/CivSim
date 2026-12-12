@@ -17,6 +17,7 @@ public final class PlotClearing {
     static final int COLUMN_COUNT = (EAST_EDGE - WEST_EDGE + 1) * (SOUTH_EDGE - NORTH_EDGE + 1);
     private static final int CENTRE_EAST = 0;
     private static final int CENTRE_SOUTH = 3;
+    private static final int DEEPEST_FILL_BELOW_CLEARED_GROUND = 10;
 
     private static final Set<Block> GROWING_SOLID_BLOCKS = Set.of(Blocks.CACTUS, Blocks.BAMBOO,
             Blocks.BROWN_MUSHROOM_BLOCK, Blocks.RED_MUSHROOM_BLOCK, Blocks.MUSHROOM_STEM, Blocks.PUMPKIN,
@@ -55,7 +56,8 @@ public final class PlotClearing {
         for (int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1; y > clearedGroundY; y--) {
             level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
-        for (int y = clearedGroundY; y >= level.getMinY(); y--) {
+        int deepestFilledY = Math.max(level.getMinY(), clearedGroundY - DEEPEST_FILL_BELOW_CLEARED_GROUND + 1);
+        for (int y = clearedGroundY; y >= deepestFilledY; y--) {
             BlockPos position = new BlockPos(x, y, z);
             if (isGround(level.getBlockState(position))) {
                 return;

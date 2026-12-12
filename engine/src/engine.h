@@ -30,6 +30,7 @@ public:
         int32_t* outbound_batch_size);
     void pause();
     void resume();
+    void step_while_paused(int64_t step_count);
     void set_step_length(std::chrono::nanoseconds new_step_length);
     int32_t civilization_count() const;
 
@@ -38,6 +39,7 @@ private:
     bool wait_for_next_step(std::unique_lock<std::mutex>& lock, std::chrono::steady_clock::time_point& next_step_time);
     void step(const std::vector<uint8_t>& inbound_batch);
     void stop_after_failed_step(const std::string& failure);
+    void publish_messages_emitted_during_step();
 
     std::chrono::nanoseconds step_length;
     const int64_t steps_per_day;
@@ -50,6 +52,8 @@ private:
 
     std::mutex exchange_mutex;
     std::condition_variable wake_signal;
+    std::condition_variable tick_thread_finished_step_signal;
+    bool tick_thread_is_stepping = false;
     bool stop_requested = false;
     bool paused = false;
     bool step_length_changed = false;

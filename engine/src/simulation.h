@@ -31,7 +31,7 @@ struct LandSurvey {
 
 struct Citizen {
     Position position;
-    int32_t job = CIVSIM_JOB_NONE;
+    int32_t job = CIVSIM_JOB_WORKER;
     int32_t task = CIVSIM_TASK_IDLE;
     int32_t carried_wood = 0;
     Position destination{};

@@ -14,7 +14,7 @@ _Avoid_: Town, colony, village, city
 
 **Citizen**:
 One individually simulated person belonging to a Civilization.
-_Avoid_: Villager, NPC, pawn, worker
+_Avoid_: Villager, NPC, pawn
 
 **Settler**:
 A Citizen travelling in a Caravan, before the Settlement exists.
@@ -39,6 +39,10 @@ _Avoid_: Colony, outpost, second town, vassal
 **Research Path**:
 The ordered steps a Civilization works through to unlock new buildings, Goods and jobs, advanced by its educated Citizens.
 _Avoid_: Tech tree, progression, upgrades
+
+**Worker**:
+A Citizen the Ruler has set to no Job, which is what every Citizen is by default; Workers Clear Plots, carry Goods to them and build.
+_Avoid_: Jobless, idle, labourer, unemployed
 
 **Job**:
 A kind of work a Ruler sets a number of Citizens to; Citizens choose their own individual tasks within it.

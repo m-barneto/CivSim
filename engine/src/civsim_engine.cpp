@@ -151,6 +151,15 @@ int32_t civsim_engine_resume(void) {
     });
 }
 
+int32_t civsim_engine_step_while_paused(int64_t step_count) {
+    return report_failure_of("civsim_engine_step_while_paused", [step_count] {
+        if (running_engine == nullptr) {
+            throw std::logic_error("the engine is not started");
+        }
+        running_engine->step_while_paused(step_count);
+    });
+}
+
 int32_t civsim_engine_set_step_nanoseconds(int64_t step_nanoseconds) {
     return report_failure_of("civsim_engine_set_step_nanoseconds", [step_nanoseconds] {
         if (running_engine == nullptr) {

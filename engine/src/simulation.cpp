@@ -55,26 +55,39 @@ Position plot_position(const Plot& plot) {
     return Position{static_cast<double>(plot.x), static_cast<double>(plot.z)};
 }
 
-struct PlotBounds {
+struct GroundBounds {
     int32_t west_x;
     int32_t east_x;
     int32_t north_z;
     int32_t south_z;
 };
 
-PlotBounds bounds_of(const Plot& plot) {
-    return PlotBounds{
+GroundBounds bounds_of(const Plot& plot) {
+    return GroundBounds{
         plot.x - HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
         plot.x + HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
         plot.z,
         plot.z + HOUSE_PLOT_REACH_SOUTH_OF_DOORSTEP};
 }
 
-bool plots_overlap(const Plot& first, const Plot& second) {
-    PlotBounds first_bounds = bounds_of(first);
-    PlotBounds second_bounds = bounds_of(second);
-    return first_bounds.west_x <= second_bounds.east_x && second_bounds.west_x <= first_bounds.east_x
-        && first_bounds.north_z <= second_bounds.south_z && second_bounds.north_z <= first_bounds.south_z;
+GroundBounds territory_bounds_of(const Civilization& civilization) {
+    int32_t first_cell_x = land_cell_containing(civilization.settlement_x) - LAND_RADIUS_IN_CELLS;
+    int32_t first_cell_z = land_cell_containing(civilization.settlement_z) - LAND_RADIUS_IN_CELLS;
+    return GroundBounds{
+        first_cell_x * CIVSIM_LAND_CELL_SIZE,
+        (first_cell_x + LAND_CELLS_ACROSS) * CIVSIM_LAND_CELL_SIZE - 1,
+        first_cell_z * CIVSIM_LAND_CELL_SIZE,
+        (first_cell_z + LAND_CELLS_ACROSS) * CIVSIM_LAND_CELL_SIZE - 1};
+}
+
+bool overlap(const GroundBounds& first, const GroundBounds& second) {
+    return first.west_x <= second.east_x && second.west_x <= first.east_x
+        && first.north_z <= second.south_z && second.north_z <= first.south_z;
+}
+
+bool lies_within(const GroundBounds& inner, const GroundBounds& outer) {
+    return outer.west_x <= inner.west_x && inner.east_x <= outer.east_x
+        && outer.north_z <= inner.north_z && inner.south_z <= outer.south_z;
 }
 
 bool is_cleared(const Plot& plot) {
@@ -236,7 +249,7 @@ void Simulation::set_job_citizens(const civsim_set_job_citizens_message& order, 
     }
     for (int32_t citizen_id = 0; citizen_id < citizen_count; ++citizen_id) {
         civilization.citizens[citizen_id].job =
-            citizen_id < order.citizen_count ? CIVSIM_JOB_GATHER_WOOD : CIVSIM_JOB_NONE;
+            citizen_id < order.citizen_count ? CIVSIM_JOB_GATHER_WOOD : CIVSIM_JOB_WORKER;
     }
 }
 
@@ -248,10 +261,20 @@ void Simulation::place_house_plot(const civsim_place_house_plot_message& order, 
     if (!is_founded(order.civilization_id)) {
         return refuse(CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION);
     }
-    std::vector<Plot>& plots = civilizations[order.civilization_id].plots;
     Plot house_plot{CIVSIM_PLOT_KIND_HOUSE, order.x, order.z};
+    GroundBounds house_plot_bounds = bounds_of(house_plot);
+    if (!lies_within(house_plot_bounds, territory_bounds_of(civilizations[order.civilization_id]))) {
+        return refuse(CIVSIM_REFUSAL_PLOT_OUTSIDE_TERRITORY);
+    }
+    for (int32_t rival_id = 0; rival_id < civilization_count(); ++rival_id) {
+        if (rival_id != order.civilization_id
+                && overlap(house_plot_bounds, territory_bounds_of(civilizations[rival_id]))) {
+            return refuse(CIVSIM_REFUSAL_PLOT_IN_RIVAL_TERRITORY);
+        }
+    }
+    std::vector<Plot>& plots = civilizations[order.civilization_id].plots;
     for (const Plot& marked_plot : plots) {
-        if (plots_overlap(house_plot, marked_plot)) {
+        if (overlap(house_plot_bounds, bounds_of(marked_plot))) {
             return refuse(CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT);
         }
     }

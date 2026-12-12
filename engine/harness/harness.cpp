@@ -235,6 +235,7 @@ constexpr int32_t CARAVAN_SETTLERS = 4;
 constexpr int32_t CARAVAN_GRAIN = 7;
 constexpr int32_t CARAVAN_WOOD = 3;
 constexpr nanoseconds FAST_STEP = std::chrono::microseconds(10);
+constexpr int64_t STEPS_A_PAUSED_TEST_WAITS = 100000;
 
 struct CivilizationReport {
     civsim_civilization_message civilization;
@@ -386,6 +387,26 @@ struct Host {
         CivilizationReport report = reports.front();
         reports.pop_front();
         return report;
+    }
+
+    void take_step_while_paused() {
+        exchange();
+        require_ok(civsim_engine_step_while_paused(1), "civsim_engine_step_while_paused");
+        exchange();
+    }
+
+    CivilizationReport take_report_of_last_step() {
+        require(!reports.empty() && reports.front().is_complete(),
+            "the step did not answer with a complete Civilization report");
+        CivilizationReport report = reports.front();
+        reports.pop_front();
+        return report;
+    }
+
+    CivilizationReport observe_after_step_while_paused(int32_t civilization_id) {
+        send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{civilization_id, 0});
+        take_step_while_paused();
+        return take_report_of_last_step();
     }
 
     CivilizationReport observe(int32_t civilization_id) {
@@ -621,7 +642,7 @@ void refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_o
     require(after_refusals.civilization.plot_count == 0, "a refused order placed a Plot");
     require(after_refusals.civilization.citizen_count == CARAVAN_SETTLERS, "a refused order changed the Citizens");
     for (const civsim_citizen_message& citizen : after_refusals.citizens) {
-        require(citizen.job == CIVSIM_JOB_NONE, "a refused order gave a Citizen a Job");
+        require(citizen.job == CIVSIM_JOB_WORKER, "a refused order gave a Citizen a Job");
     }
 
     int64_t step_after_refusals = host.await_calendar_day();
@@ -768,21 +789,23 @@ void ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_
 
 void house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the_house_still_finishes() {
     start_engine(FAST_STEP, 1, nanoseconds(0));
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
     Host host;
     host.fake_land_trees_by_cell = {{{6, -3}, 5}, {{7, -3}, 5}, {{6, -2}, 5}};
     int32_t untouched_trees = host.fake_land_trees();
-    int32_t civilization_id =
-        host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
+    host.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
+        civsim_found_civilization_message{100, -40, CIVSIM_RULER_PLAYER, 0});
+    host.take_step_while_paused();
+    int32_t civilization_id = host.take_report_of_last_step().civilization.civilization_id;
     host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
     host.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, civsim_place_house_plot_message{civilization_id, 110, -34, 0});
 
     bool saw_clearing_under_way = false;
     bool was_cleared = false;
-    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
-    while (true) {
-        require(Clock::now() < deadline, "the house was not finished before the deadline");
-        CivilizationReport report = host.observe(civilization_id);
+    for (int64_t steps_taken = 0;; ++steps_taken) {
+        require(steps_taken < STEPS_A_PAUSED_TEST_WAITS, "the house was not finished within the steps waited");
+        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
         require(report.plots.size() == 1, "the Civilization does not have exactly the one marked Plot");
         const civsim_plot_message& plot = report.plots[0];
         require(plot.kind == CIVSIM_PLOT_KIND_HOUSE, "the marked Plot is not a house Plot");
@@ -867,15 +890,16 @@ void watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots() {
     const std::vector<std::pair<int32_t, int32_t>> plot_offsets_from_settlement{{10, 6}, {16, 6}, {10, 13}};
 
     start_engine(FAST_STEP, 1, nanoseconds(0));
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
     Host host;
     host.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
         civsim_found_civilization_message{watched_x, settlement_z, CIVSIM_RULER_PLAYER, 0});
     host.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
         civsim_found_civilization_message{unwatched_x, settlement_z, CIVSIM_RULER_PLAYER, 0});
     host.send_watchers({{static_cast<double>(watched_x), static_cast<double>(settlement_z)}});
-    int32_t watched_id = host.await_report().civilization.civilization_id;
-    int32_t unwatched_id = host.await_report().civilization.civilization_id;
-    host.exchange();
+    host.take_step_while_paused();
+    int32_t watched_id = host.take_report_of_last_step().civilization.civilization_id;
+    int32_t unwatched_id = host.take_report_of_last_step().civilization.civilization_id;
     for (auto [civilization_id, settlement_x] :
             {std::pair{watched_id, watched_x}, std::pair{unwatched_id, unwatched_x}}) {
         for (auto [offset_x, offset_z] : plot_offsets_from_settlement) {
@@ -893,14 +917,14 @@ void watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots() {
     };
     int32_t plot_count = static_cast<int32_t>(plot_offsets_from_settlement.size());
     bool saw_some_but_not_all_cleared = false;
-    Clock::time_point deadline = Clock::now() + REPLY_DEADLINE;
-    while (true) {
-        require(Clock::now() < deadline, "the two Civilizations did not Clear every Plot before the deadline");
+    for (int64_t step = 0;; ++step) {
+        require(step < STEPS_A_PAUSED_TEST_WAITS,
+            "the two Civilizations did not Clear every Plot within the steps waited");
         host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{watched_id, 0});
         host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{unwatched_id, 0});
-        int64_t step = host.await_calendar_day();
-        CivilizationReport watched = host.await_report();
-        CivilizationReport unwatched = host.await_report();
+        host.take_step_while_paused();
+        CivilizationReport watched = host.take_report_of_last_step();
+        CivilizationReport unwatched = host.take_report_of_last_step();
         require(static_cast<int32_t>(watched.plots.size()) == plot_count
                 && static_cast<int32_t>(unwatched.plots.size()) == plot_count,
             "a Civilization does not have every marked Plot");

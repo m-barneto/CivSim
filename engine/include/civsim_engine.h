@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 9
+#define CIVSIM_ENGINE_INTERFACE_VERSION 10
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -43,7 +43,7 @@
 #define CIVSIM_RULER_PLAYER 1
 #define CIVSIM_RULER_AI 2
 
-#define CIVSIM_JOB_NONE 0
+#define CIVSIM_JOB_WORKER 0
 #define CIVSIM_JOB_GATHER_WOOD 1
 
 #define CIVSIM_TASK_IDLE 0
@@ -66,6 +66,8 @@
 #define CIVSIM_REFUSAL_UNKNOWN_JOB 2
 #define CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE 3
 #define CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT 4
+#define CIVSIM_REFUSAL_PLOT_OUTSIDE_TERRITORY 5
+#define CIVSIM_REFUSAL_PLOT_IN_RIVAL_TERRITORY 6
 
 #ifdef __cplusplus
 extern "C" {
@@ -228,6 +230,7 @@ CIVSIM_ENGINE_API int32_t civsim_engine_start(const civsim_engine_config* config
 CIVSIM_ENGINE_API int32_t civsim_engine_stop(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_pause(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_resume(void);
+CIVSIM_ENGINE_API int32_t civsim_engine_step_while_paused(int64_t step_count);
 CIVSIM_ENGINE_API int32_t civsim_engine_set_step_nanoseconds(int64_t step_nanoseconds);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_exchange(

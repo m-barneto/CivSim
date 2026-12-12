@@ -39,7 +39,7 @@ public final class Engine {
     public static final int RULER_PLAYER = 1;
     public static final int RULER_AI = 2;
 
-    public static final int JOB_NONE = 0;
+    public static final int JOB_WORKER = 0;
     public static final int JOB_GATHER_WOOD = 1;
 
     public static final int TASK_IDLE = 0;
@@ -60,6 +60,8 @@ public final class Engine {
     public static final int REFUSAL_UNKNOWN_JOB = 2;
     public static final int REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE = 3;
     public static final int REFUSAL_PLOT_OVERLAPS_PLOT = 4;
+    public static final int REFUSAL_PLOT_OUTSIDE_TERRITORY = 5;
+    public static final int REFUSAL_PLOT_IN_RIVAL_TERRITORY = 6;
 
     public static final int PLOT_KIND_HOUSE = 1;
 
@@ -160,7 +162,7 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
             ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 9;
+    private static final int EXPECTED_INTERFACE_VERSION = 10;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";

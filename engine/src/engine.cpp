@@ -183,6 +183,33 @@ void Engine::resume() {
     wake_signal.notify_all();
 }
 
+void Engine::step_while_paused(int64_t step_count) {
+    if (step_count <= 0) {
+        throw std::invalid_argument("step count must be positive, got " + std::to_string(step_count));
+    }
+    std::unique_lock<std::mutex> lock(exchange_mutex);
+    if (!paused) {
+        throw std::logic_error("the engine is not paused");
+    }
+    tick_thread_finished_step_signal.wait(lock, [this] { return !tick_thread_is_stepping; });
+    if (!step_failure.empty()) {
+        throw std::runtime_error("the engine stopped because " + step_failure);
+    }
+    std::vector<uint8_t> inbound_batch;
+    for (int64_t step_index = 0; step_index < step_count; ++step_index) {
+        inbound_batch.clear();
+        inbound_batch.swap(pending_inbound);
+        step(inbound_batch);
+        publish_messages_emitted_during_step();
+    }
+}
+
+void Engine::publish_messages_emitted_during_step() {
+    pending_outbound.insert(pending_outbound.end(),
+        emitted_during_step.bytes.begin(), emitted_during_step.bytes.end());
+    emitted_during_step.bytes.clear();
+}
+
 void Engine::set_step_length(std::chrono::nanoseconds new_step_length) {
     if (new_step_length.count() <= 0) {
         throw std::invalid_argument("step length must be positive, got "
@@ -223,6 +250,7 @@ void Engine::run() {
             }
             inbound_batch.clear();
             inbound_batch.swap(pending_inbound);
+            tick_thread_is_stepping = true;
         }
 
         try {
@@ -233,9 +261,9 @@ void Engine::run() {
         }
 
         std::lock_guard<std::mutex> lock(exchange_mutex);
-        pending_outbound.insert(pending_outbound.end(),
-            emitted_during_step.bytes.begin(), emitted_during_step.bytes.end());
-        emitted_during_step.bytes.clear();
+        publish_messages_emitted_during_step();
+        tick_thread_is_stepping = false;
+        tick_thread_finished_step_signal.notify_all();
     }
 }
 
@@ -244,6 +272,8 @@ void Engine::stop_after_failed_step(const std::string& failure) {
     step_failure = "step " + std::to_string(steps_taken) + " failed: " + failure;
     std::fprintf(stderr, "[civsim_engine] %s\n", step_failure.c_str());
     std::fflush(stderr);
+    tick_thread_is_stepping = false;
+    tick_thread_finished_step_signal.notify_all();
 }
 
 int32_t Engine::civilization_count() const {

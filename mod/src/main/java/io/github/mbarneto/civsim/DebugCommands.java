@@ -110,7 +110,7 @@ public final class DebugCommands {
 
     public static String jobName(int job) {
         return switch (job) {
-            case Engine.JOB_NONE -> "none";
+            case Engine.JOB_WORKER -> "worker";
             case Engine.JOB_GATHER_WOOD -> "gather wood";
             default -> throw new IllegalStateException("CivSim engine reported unknown Job " + job);
         };
