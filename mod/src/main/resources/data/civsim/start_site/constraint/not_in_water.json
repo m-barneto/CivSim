@@ -1,0 +1,8 @@
+{
+  "type": "near_biome",
+  "max_cells": 2,
+  "not_in": [
+    "#c:is_ocean",
+    "#c:is_river"
+  ]
+}

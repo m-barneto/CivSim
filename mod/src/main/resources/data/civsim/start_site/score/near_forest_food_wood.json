@@ -1,0 +1,9 @@
+{
+  "type": "near_biome",
+  "biomes": [
+    "#c:is_forest"
+  ],
+  "max_cells": 16,
+  "weight": 1,
+  "note": "near food/wood"
+}

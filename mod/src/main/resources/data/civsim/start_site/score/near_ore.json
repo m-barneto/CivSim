@@ -1,0 +1,8 @@
+{
+  "type": "near_biome",
+  "biomes": [
+    "#c:is_mountain"
+  ],
+  "max_cells": 16,
+  "weight": 2
+}

@@ -1,0 +1,5 @@
+{
+  "type": "region_edge",
+  "max_distance": 256,
+  "weight": 1
+}
