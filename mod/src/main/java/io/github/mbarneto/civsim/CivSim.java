@@ -1,6 +1,7 @@
 package io.github.mbarneto.civsim;
 
 import com.mojang.logging.LogUtils;
+import io.github.mbarneto.civsim.land.LandRequests;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -10,6 +11,10 @@ public final class CivSim {
     public static final String MOD_ID = "civsim";
     private static final Logger LOGGER = LogUtils.getLogger();
 
+    private static EngineExchange exchange;
+    private static Civilizations civilizations;
+    private static GoodsCatalogue goodsCatalogue;
+
     public CivSim() {
         Module module = getClass().getModule();
         LOGGER.info("CivSim runs in {} (native access enabled: {})", module, module.isNativeAccessEnabled());
@@ -17,9 +22,28 @@ public final class CivSim {
         Engine engine = Engine.load();
         LOGGER.info("Engine reports {} Civilizations", engine.civilizationCount());
 
-        EngineExchange exchange = new EngineExchange(engine);
+        exchange = new EngineExchange(engine);
         NeoForge.EVENT_BUS.addListener(exchange::onServerStarted);
         NeoForge.EVENT_BUS.addListener(exchange::onServerTick);
         NeoForge.EVENT_BUS.addListener(exchange::onServerStopped);
+
+        civilizations = new Civilizations(exchange);
+        NeoForge.EVENT_BUS.addListener(civilizations::onServerStopped);
+        new RefusedOrders(civilizations, exchange);
+        LandRequests.register(exchange);
+
+        goodsCatalogue = GoodsCatalogue.read(Engine.dataDirectory());
+    }
+
+    public static EngineExchange exchange() {
+        return exchange;
+    }
+
+    public static Civilizations civilizations() {
+        return civilizations;
+    }
+
+    public static GoodsCatalogue goodsCatalogue() {
+        return goodsCatalogue;
     }
 }

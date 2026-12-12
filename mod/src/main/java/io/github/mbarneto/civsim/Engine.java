@@ -16,6 +16,38 @@ import java.time.Duration;
 public final class Engine {
     public static final int MESSAGE_CALENDAR_REQUEST = 1;
     public static final int MESSAGE_CALENDAR = 2;
+    public static final int MESSAGE_FOUND_CIVILIZATION = 3;
+    public static final int MESSAGE_LAND_REQUEST = 4;
+    public static final int MESSAGE_LAND_CELL = 5;
+    public static final int MESSAGE_SET_JOB_CITIZENS = 6;
+    public static final int MESSAGE_PLACE_HOUSE_PLOT = 7;
+    public static final int MESSAGE_CIVILIZATION_REQUEST = 8;
+    public static final int MESSAGE_CIVILIZATION = 9;
+    public static final int MESSAGE_GOODS_STOCK = 10;
+    public static final int MESSAGE_CITIZEN = 11;
+    public static final int MESSAGE_PLOT = 12;
+    public static final int MESSAGE_ORDER_REFUSED = 13;
+
+    public static final int LAND_CELL_SIZE = 16;
+
+    public static final int JOB_NONE = 0;
+    public static final int JOB_GATHER_WOOD = 1;
+
+    public static final int TASK_IDLE = 0;
+    public static final int TASK_WALKING_TO_TREES = 1;
+    public static final int TASK_FELLING_TREE = 2;
+    public static final int TASK_CARRYING_WOOD_TO_STOCK = 3;
+    public static final int TASK_WALKING_TO_STOCK = 4;
+    public static final int TASK_CARRYING_WOOD_TO_PLOT = 5;
+    public static final int TASK_WALKING_TO_PLOT = 6;
+    public static final int TASK_BUILDING = 7;
+
+    public static final int STALL_NONE = 0;
+    public static final int STALL_LAND_HAS_TOO_FEW_TREES = 1;
+
+    public static final int REFUSAL_UNKNOWN_CIVILIZATION = 1;
+    public static final int REFUSAL_UNKNOWN_JOB = 2;
+    public static final int REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE = 3;
 
     public static final StructLayout MESSAGE_HEADER_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("kind"),
@@ -148,6 +180,27 @@ public final class Engine {
         return new Engine(library);
     }
 
+    public static int getInt(MemorySegment payload, StructLayout layout, String fieldName) {
+        return payload.get(ValueLayout.JAVA_INT, fieldOffset(layout, fieldName));
+    }
+
+    public static double getDouble(MemorySegment payload, StructLayout layout, String fieldName) {
+        return payload.get(ValueLayout.JAVA_DOUBLE, fieldOffset(layout, fieldName));
+    }
+
+    public static void setInt(MemorySegment payload, StructLayout layout, String fieldName, int value) {
+        payload.set(ValueLayout.JAVA_INT, fieldOffset(layout, fieldName), value);
+    }
+
+    public static Path dataDirectory() {
+        String dataDirectory = System.getProperty(DATA_DIRECTORY_PROPERTY);
+        if (dataDirectory == null) {
+            throw new IllegalStateException("CivSim engine data files cannot be located: system property "
+                    + DATA_DIRECTORY_PROPERTY + " is not set");
+        }
+        return Path.of(dataDirectory).toAbsolutePath();
+    }
+
     public int civilizationCount() {
         return callReturningInt(civilizationCountFunction);
     }
@@ -158,7 +211,7 @@ public final class Engine {
             config.set(ValueLayout.JAVA_LONG, 0, stepLength.toNanos());
             config.set(ValueLayout.JAVA_LONG, 8, stepsPerDay);
             config.set(ValueLayout.JAVA_LONG, 16, 0L);
-            config.set(ValueLayout.ADDRESS, 24, arena.allocateFrom(locateDataDirectory().toString()));
+            config.set(ValueLayout.ADDRESS, 24, arena.allocateFrom(dataDirectory().toString()));
             requireOk((int) startFunction.invokeExact(config));
         } catch (Throwable failure) {
             throw callFailed(failure);
@@ -228,13 +281,8 @@ public final class Engine {
         return libraryPath;
     }
 
-    private static Path locateDataDirectory() {
-        String dataDirectory = System.getProperty(DATA_DIRECTORY_PROPERTY);
-        if (dataDirectory == null) {
-            throw new IllegalStateException("CivSim engine data files cannot be located: system property "
-                    + DATA_DIRECTORY_PROPERTY + " is not set");
-        }
-        return Path.of(dataDirectory).toAbsolutePath();
+    private static long fieldOffset(StructLayout layout, String fieldName) {
+        return layout.byteOffset(MemoryLayout.PathElement.groupElement(fieldName));
     }
 
     private static MethodHandle bind(SymbolLookup library, String functionName, FunctionDescriptor descriptor) {

@@ -3,8 +3,11 @@ package io.github.mbarneto.civsim;
 import com.mojang.logging.LogUtils;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.StructLayout;
 import java.lang.foreign.ValueLayout;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -12,6 +15,12 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 
 public final class EngineExchange {
+    public interface OutboundMessageReceiver {
+        void receive(MinecraftServer server, MemorySegment payload);
+    }
+
+    private record RegisteredReceiver(long payloadSize, OutboundMessageReceiver receiver) {}
+
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Duration STEP_LENGTH = Duration.ofMillis(50);
     private static final long STEPS_PER_DAY = 1200;
@@ -21,15 +30,33 @@ public final class EngineExchange {
     private static final int TICKS_PER_SECOND = 20;
 
     private final Engine engine;
+    private final Map<Integer, RegisteredReceiver> receiversByKind = new HashMap<>();
     private Arena batchArena;
     private MemorySegment inboundBatch;
     private MemorySegment outboundBatch;
     private MemorySegment outboundBatchSize;
+    private long queuedInboundSize;
     private long lastLoggedDay;
     private boolean enginePaused;
 
     public EngineExchange(Engine engine) {
         this.engine = engine;
+        receive(Engine.MESSAGE_CALENDAR, Engine.CALENDAR_MESSAGE_LAYOUT,
+                (server, calendar) -> logDayOnceItChanges(calendar.get(ValueLayout.JAVA_LONG, 0)));
+    }
+
+    public void receive(int outboundKind, StructLayout payloadLayout, OutboundMessageReceiver receiver) {
+        RegisteredReceiver alreadyRegistered = receiversByKind.putIfAbsent(outboundKind,
+                new RegisteredReceiver(payloadLayout.byteSize(), receiver));
+        if (alreadyRegistered != null) {
+            throw new IllegalStateException("Outbound message kind " + outboundKind + " already has a receiver");
+        }
+    }
+
+    public MemorySegment queue(int inboundKind, StructLayout payloadLayout) {
+        MemorySegment payload = queueMessage(inboundKind, payloadLayout.byteSize());
+        payload.fill((byte) 0);
+        return payload;
     }
 
     public void onServerStarted(ServerStartedEvent event) {
@@ -38,6 +65,7 @@ public final class EngineExchange {
         inboundBatch = batchArena.allocate(BATCH_CAPACITY, Long.BYTES);
         outboundBatch = batchArena.allocate(BATCH_CAPACITY, Long.BYTES);
         outboundBatchSize = batchArena.allocate(ValueLayout.JAVA_INT);
+        startNextInboundBatch();
         lastLoggedDay = NO_DAY_LOGGED;
         enginePaused = false;
         LOGGER.info("Engine started: one step every {} ms, {} steps per day", STEP_LENGTH.toMillis(), STEPS_PER_DAY);
@@ -50,21 +78,21 @@ public final class EngineExchange {
             LOGGER.info("Engine resumed on day {}: the server ticks again", lastLoggedDay);
         }
 
-        inboundBatch.set(ValueLayout.JAVA_INT, 0, Engine.MESSAGE_CALENDAR_REQUEST);
-        inboundBatch.set(ValueLayout.JAVA_INT, Integer.BYTES, 0);
-        int receivedSize = engine.exchange(inboundBatch, Math.toIntExact(HEADER_SIZE), outboundBatch,
+        int receivedSize = engine.exchange(inboundBatch, Math.toIntExact(queuedInboundSize), outboundBatch,
                 outboundBatchSize);
+        startNextInboundBatch();
 
         long offset = 0;
         while (offset < receivedSize) {
             int kind = outboundBatch.get(ValueLayout.JAVA_INT, offset);
             int payloadSize = outboundBatch.get(ValueLayout.JAVA_INT, offset + Integer.BYTES);
             long payloadOffset = offset + HEADER_SIZE;
-            if (kind != Engine.MESSAGE_CALENDAR || payloadSize != Engine.CALENDAR_MESSAGE_LAYOUT.byteSize()) {
-                throw new IllegalStateException("CivSim engine sent an unknown message of kind " + kind
-                        + " with payload size " + payloadSize);
+            RegisteredReceiver registered = receiversByKind.get(kind);
+            if (registered == null || registered.payloadSize() != payloadSize) {
+                throw new IllegalStateException("CivSim engine sent a message of kind " + kind
+                        + " with payload size " + payloadSize + ", which no part of the mod receives");
             }
-            logDayOnceItChanges(outboundBatch.get(ValueLayout.JAVA_LONG, payloadOffset));
+            registered.receiver().receive(event.getServer(), outboundBatch.asSlice(payloadOffset, payloadSize));
             offset = payloadOffset + payloadSize;
         }
 
@@ -78,7 +106,29 @@ public final class EngineExchange {
     public void onServerStopped(ServerStoppedEvent event) {
         engine.stop();
         batchArena.close();
+        inboundBatch = null;
         LOGGER.info("Engine stopped on day {}", lastLoggedDay);
+    }
+
+    private void startNextInboundBatch() {
+        queuedInboundSize = 0;
+        queueMessage(Engine.MESSAGE_CALENDAR_REQUEST, 0);
+    }
+
+    private MemorySegment queueMessage(int inboundKind, long payloadSize) {
+        if (inboundBatch == null) {
+            throw new IllegalStateException("Message of kind " + inboundKind
+                    + " cannot be queued for the CivSim engine: no server is running");
+        }
+        long payloadOffset = queuedInboundSize + HEADER_SIZE;
+        if (payloadOffset + payloadSize > BATCH_CAPACITY) {
+            throw new IllegalStateException("Message of kind " + inboundKind + " does not fit the inbound batch: "
+                    + queuedInboundSize + " of " + BATCH_CAPACITY + " bytes are already queued for the next exchange");
+        }
+        inboundBatch.set(ValueLayout.JAVA_INT, queuedInboundSize, inboundKind);
+        inboundBatch.set(ValueLayout.JAVA_INT, queuedInboundSize + Integer.BYTES, Math.toIntExact(payloadSize));
+        queuedInboundSize = payloadOffset + payloadSize;
+        return inboundBatch.asSlice(payloadOffset, payloadSize);
     }
 
     private static boolean pausesBeforeItsNextTick(MinecraftServer server) {

@@ -12,6 +12,13 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
+sourceSets {
+    gametest {
+        compileClasspath += main.output
+        runtimeClasspath += main.runtimeClasspath
+    }
+}
+
 neoForge {
     version = neo_version
 
@@ -23,6 +30,10 @@ neoForge {
             server()
             programArgument '--nogui'
         }
+        gameTestServer {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gametest
+        }
         configureEach {
             systemProperty 'civsim.engine.dir', rootProject.file('engine/build/bin').absolutePath
             systemProperty 'civsim.data.dir', rootProject.file('engine/data').absolutePath
@@ -33,11 +44,14 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.gametest)
         }
     }
 }
 
-tasks.matching { it.name in ['runClient', 'runServer'] }.configureEach {
+neoForge.addModdingDependenciesTo(sourceSets.gametest)
+
+tasks.matching { it.name in ['runClient', 'runServer', 'runGameTestServer'] }.configureEach {
     dependsOn ':buildEngine'
 }
 
