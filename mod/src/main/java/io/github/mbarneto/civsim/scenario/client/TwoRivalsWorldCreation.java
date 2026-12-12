@@ -6,6 +6,9 @@ import io.github.mbarneto.civsim.scenario.TwoRivalsScenario;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.tutorial.TutorialSteps;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -24,10 +27,27 @@ public final class TwoRivalsWorldCreation {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String WORLD_NAME = "CivSim two rivals";
 
+    private static boolean areOptionsSet = !TwoRivalsScenario.isRequested();
     private static boolean isStarted = !TwoRivalsScenario.isRequested();
     private static boolean isMouseLeftFree = !TwoRivalsScenario.isRequested();
 
     private TwoRivalsWorldCreation() {}
+
+    @SubscribeEvent
+    public static void setScenarioOptionsOnTheFirstTick(ClientTickEvent.Pre event) {
+        if (areOptionsSet) {
+            return;
+        }
+        areOptionsSet = true;
+        Options options = Minecraft.getInstance().options;
+        options.pauseOnLostFocus = false;
+        options.onboardAccessibility = false;
+        options.tutorialStep = TutorialSteps.NONE;
+        options.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0);
+        LOGGER.info("Scenario options set for this launch only: master volume {}, tutorial {}, pause on lost focus {}",
+                options.getSoundSourceVolume(SoundSource.MASTER), options.tutorialStep.getName(),
+                options.pauseOnLostFocus);
+    }
 
     @SubscribeEvent
     public static void leaveTheMouseFreeOnEnteringTheWorld(ClientTickEvent.Pre event) {
@@ -48,8 +68,6 @@ public final class TwoRivalsWorldCreation {
             return;
         }
         isStarted = true;
-        minecraft.options.pauseOnLostFocus = false;
-        minecraft.options.onboardAccessibility = false;
         deleteWorldOfLastLaunch(minecraft.getLevelSource());
         LOGGER.info("Scenario world '{}' is created fresh from seed {}", TwoRivalsScenario.LEVEL_ID,
                 TwoRivalsScenario.SEED);
