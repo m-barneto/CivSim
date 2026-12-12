@@ -72,6 +72,68 @@ _Avoid_: Claim, border, zone, region
 A single world location where one Civilization begins.
 _Avoid_: Spawnpoint, spawn, starting point
 
+**Start Site Finder**:
+The part of the mod that chooses Start Sites from the world's own generation, for players and AI Rulers alike.
+_Avoid_: Spawnpoint generator, seed finder
+
+**Origin**:
+The position a Start Site is sought from, nearest first: where a player uses the caravan item, or where an AI Ruler's Caravan is sent from.
+_Avoid_: Creation source, source
+
+**Region**:
+A fixed square cell of the world grid the Start Site Finder searches; each Region holds at most one Candidate Site. Unrelated to a Civilization's Territory.
+
+**Coarse Spacing**:
+The width, in blocks, of the square cells a Region's search takes one Sighting in, at each cell's centre, followed by a full Survey there if the Sighting passes.
+_Avoid_: Coarse step, sample spacing
+
+**Candidate Site**:
+The location with the highest Site Score found in a Region that passes every Constraint, has no Biome Tie and reaches the Minimum Site Score, determined by the world seed, the Region, and the Constraints and Scores in force. It becomes a Start Site once Claimed. Only cell centres are judged, so a better location can exist between them and go unfound.
+_Avoid_: Potential spawn, seed point
+
+**Survey**:
+What the world's own generation would produce at one location (the height of the solid ground, the sea level, the biome at the surface and the biomes beneath it), together with the location's position in its Region.
+_Avoid_: Sample, probe, reading
+
+**Sighting**:
+The lighter reading taken to check quickly whether a location could be a Candidate Site, before a full Survey is needed: everything a Survey holds except the biomes beneath.
+_Avoid_: Surface sample, coarse sample, partial Survey
+
+**Surroundings**:
+What the world's own generation would produce around a location (ground heights and biomes at other points), read by Constraints and Scores that judge more than the location itself. Read before any Settlement exists, unlike Land.
+_Avoid_: Neighbourhood, area
+
+**Biome Tie**:
+Where the climate at a point lies exactly as close to two or more biomes, so the world's own generation could give it any of them. A Sighting or Survey with a Biome Tie, at the surface or beneath, can never lead to a Candidate Site.
+_Avoid_: Ambiguous biome, biome boundary
+
+**Constraint**:
+A rule that disqualifies a location from being a Start Site outright (e.g. "not near an ocean"), judged from that location's Survey and, for some kinds, its Surroundings.
+_Avoid_: Filter
+
+**Score**:
+One weighted measure, from 0 to 1, of how desirable a location is as a Start Site, judged from that location's Survey and, for some kinds, its Surroundings.
+
+**Site Score**:
+The weighted sum of every Score at a location, used to rank locations that pass every Constraint.
+_Avoid_: Total score, fitness
+
+**Minimum Site Score**:
+The Site Score a Region's best location must reach to be its Candidate Site; a Region with none that high has no Candidate Site.
+_Avoid_: Site filter, score threshold
+
+**Built-in Constraints and Scores**:
+The Constraints and Scores the mod ships with, in force in every world unless a Datapack replaces or turns them off.
+_Avoid_: Defaults, base set
+
+**Datapack**:
+A set of Constraints and Scores a server admin layers over the Built-in ones: each entry adds a new one, replaces the Built-in one with the same ID, or turns one off.
+_Avoid_: Pack, override
+
+**Region Search**:
+The record of how one Region's Candidate Site was chosen: every Sighting and Survey taken, which Constraint ruled each out, and each Site Score.
+_Avoid_: Trace, debug info, search log
+
 **Land**:
 What is cheaply knowable about the ground around a Settlement without its blocks existing: biomes, heights and the resources they imply.
 _Avoid_: Terrain data, world data

@@ -1,0 +1,9 @@
+{
+  "type": "near_biome",
+  "biomes": [
+    "#c:is_river"
+  ],
+  "max_cells": 8,
+  "weight": 2,
+  "note": "near fish boat and freshwater"
+}
