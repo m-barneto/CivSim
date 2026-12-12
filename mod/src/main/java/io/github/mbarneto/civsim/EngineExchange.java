@@ -22,7 +22,8 @@ public final class EngineExchange {
     private record RegisteredReceiver(long payloadSize, OutboundMessageReceiver receiver) {}
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Duration STEP_LENGTH = Duration.ofMillis(50);
+    private static final Duration STEP_LENGTH_AT_NORMAL_SPEED = Duration.ofMillis(50);
+    private static final double NORMAL_SPEED = 1;
     private static final long STEPS_PER_DAY = 1200;
     private static final long BATCH_CAPACITY = 64 * 1024;
     private static final long HEADER_SIZE = Engine.MESSAGE_HEADER_LAYOUT.byteSize();
@@ -38,6 +39,7 @@ public final class EngineExchange {
     private long queuedInboundSize;
     private long lastLoggedDay;
     private boolean enginePaused;
+    private double speed;
 
     public EngineExchange(Engine engine) {
         this.engine = engine;
@@ -60,7 +62,8 @@ public final class EngineExchange {
     }
 
     public void onServerStarted(ServerStartedEvent event) {
-        engine.start(STEP_LENGTH, STEPS_PER_DAY);
+        engine.start(STEP_LENGTH_AT_NORMAL_SPEED, STEPS_PER_DAY);
+        speed = NORMAL_SPEED;
         batchArena = Arena.ofConfined();
         inboundBatch = batchArena.allocate(BATCH_CAPACITY, Long.BYTES);
         outboundBatch = batchArena.allocate(BATCH_CAPACITY, Long.BYTES);
@@ -68,7 +71,27 @@ public final class EngineExchange {
         startNextInboundBatch();
         lastLoggedDay = NO_DAY_LOGGED;
         enginePaused = false;
-        LOGGER.info("Engine started: one step every {} ms, {} steps per day", STEP_LENGTH.toMillis(), STEPS_PER_DAY);
+        LOGGER.info("Engine started: one step every {} ms, {} steps per day", STEP_LENGTH_AT_NORMAL_SPEED.toMillis(),
+                STEPS_PER_DAY);
+    }
+
+    public void setSpeed(double newSpeed) {
+        if (!(newSpeed > 0)) {
+            throw new IllegalArgumentException("Engine speed must be positive, got " + newSpeed);
+        }
+        Duration stepLength = Duration.ofNanos(Math.round(STEP_LENGTH_AT_NORMAL_SPEED.toNanos() / newSpeed));
+        engine.setStepLength(stepLength);
+        speed = newSpeed;
+        LOGGER.info("Engine speed set to {}x on day {}: one step every {} ms", newSpeed, lastLoggedDay,
+                stepLength.toNanos() / 1_000_000.0);
+    }
+
+    public double speed() {
+        return speed;
+    }
+
+    public long calendarDay() {
+        return lastLoggedDay;
     }
 
     public void onServerTick(ServerTickEvent.Post event) {

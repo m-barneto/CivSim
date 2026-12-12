@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -182,9 +183,25 @@ void Engine::resume() {
     wake_signal.notify_all();
 }
 
+void Engine::set_step_length(std::chrono::nanoseconds new_step_length) {
+    if (new_step_length.count() <= 0) {
+        throw std::invalid_argument("step length must be positive, got "
+            + std::to_string(new_step_length.count()) + " nanoseconds");
+    }
+    std::lock_guard<std::mutex> lock(exchange_mutex);
+    step_length = new_step_length;
+    step_length_changed = true;
+    wake_signal.notify_all();
+}
+
 bool Engine::wait_for_next_step(
     std::unique_lock<std::mutex>& lock, std::chrono::steady_clock::time_point& next_step_time) {
-    while (wake_signal.wait_until(lock, next_step_time, [this] { return stop_requested || paused; })) {
+    while (wake_signal.wait_until(lock, next_step_time,
+               [this] { return stop_requested || paused || step_length_changed; })) {
+        if (std::exchange(step_length_changed, false)) {
+            next_step_time = std::chrono::steady_clock::now() + step_length;
+            continue;
+        }
         wake_signal.wait(lock, [this] { return stop_requested || !paused; });
         if (stop_requested) {
             return false;
@@ -198,9 +215,9 @@ void Engine::run() {
     auto next_step_time = std::chrono::steady_clock::now();
     std::vector<uint8_t> inbound_batch;
     while (true) {
-        next_step_time += step_length;
         {
             std::unique_lock<std::mutex> lock(exchange_mutex);
+            next_step_time += step_length;
             if (!wait_for_next_step(lock, next_step_time)) {
                 return;
             }

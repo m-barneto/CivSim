@@ -30,6 +30,12 @@ neoForge {
             server()
             programArgument '--nogui'
         }
+        scenario {
+            client()
+            gameDirectory = project.file('run-scenario')
+            systemProperty 'civsim.scenario', 'two-rivals'
+            programArguments.addAll '--width', '1600', '--height', '900'
+        }
         gameTestServer {
             type = 'gameTestServer'
             sourceSet = sourceSets.gametest
@@ -51,7 +57,7 @@ neoForge {
 
 neoForge.addModdingDependenciesTo(sourceSets.gametest)
 
-tasks.matching { it.name in ['runClient', 'runServer', 'runGameTestServer'] }.configureEach {
+tasks.matching { it.name in ['runClient', 'runServer', 'runScenario', 'runGameTestServer'] }.configureEach {
     dependsOn ':buildEngine'
 }
 

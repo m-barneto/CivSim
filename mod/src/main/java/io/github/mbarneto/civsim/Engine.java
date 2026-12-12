@@ -101,7 +101,7 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("goods_stock_count"),
             ValueLayout.JAVA_INT.withName("citizen_count"),
             ValueLayout.JAVA_INT.withName("plot_count"),
-            ValueLayout.JAVA_INT.withName("padding"));
+            ValueLayout.JAVA_INT.withName("is_watched"));
     public static final StructLayout GOODS_STOCK_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("civilization_id"),
             ValueLayout.JAVA_INT.withName("goods_id"),
@@ -153,7 +153,7 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
             ValueLayout.ADDRESS.withName("data_directory_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 7;
+    private static final int EXPECTED_INTERFACE_VERSION = 8;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
@@ -165,6 +165,7 @@ public final class Engine {
     private final MethodHandle stopFunction;
     private final MethodHandle pauseFunction;
     private final MethodHandle resumeFunction;
+    private final MethodHandle setStepNanosecondsFunction;
     private final MethodHandle exchangeFunction;
     private final MethodHandle lastErrorFunction;
 
@@ -175,6 +176,8 @@ public final class Engine {
         stopFunction = bind(library, "civsim_engine_stop", RETURNS_INT);
         pauseFunction = bind(library, "civsim_engine_pause", RETURNS_INT);
         resumeFunction = bind(library, "civsim_engine_resume", RETURNS_INT);
+        setStepNanosecondsFunction = bind(library, "civsim_engine_set_step_nanoseconds",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
         exchangeFunction = bind(library, "civsim_engine_exchange",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
                         ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
@@ -261,6 +264,14 @@ public final class Engine {
 
     public void resume() {
         requireOk(callReturningInt(resumeFunction));
+    }
+
+    public void setStepLength(Duration stepLength) {
+        try {
+            requireOk((int) setStepNanosecondsFunction.invokeExact(stepLength.toNanos()));
+        } catch (Throwable failure) {
+            throw callFailed(failure);
+        }
     }
 
     public int exchange(MemorySegment inboundBatch, int inboundBatchSize, MemorySegment outboundBatch,

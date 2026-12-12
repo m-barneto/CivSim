@@ -5,6 +5,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +18,7 @@ import org.slf4j.Logger;
 
 public final class Civilizations {
     private record ReportInProgress(int civilizationId, int settlementX, int settlementZ, int landTrees,
-            int goodsStockCount, int citizenCount, int plotCount, List<CivilizationReport.GoodsStock> goodsStocks,
+            boolean isWatched, int goodsStockCount, int citizenCount, int plotCount, List<CivilizationReport.GoodsStock> goodsStocks,
             List<CivilizationReport.Citizen> citizens, List<CivilizationReport.Plot> plots) {
 
         boolean isComplete() {
@@ -26,7 +27,7 @@ public final class Civilizations {
         }
 
         CivilizationReport finished() {
-            return new CivilizationReport(civilizationId, settlementX, settlementZ, landTrees,
+            return new CivilizationReport(civilizationId, settlementX, settlementZ, landTrees, isWatched,
                     List.copyOf(goodsStocks), List.copyOf(citizens), List.copyOf(plots));
         }
     }
@@ -75,6 +76,10 @@ public final class Civilizations {
         return Optional.ofNullable(civilizationsById.get(civilizationId));
     }
 
+    public List<Civilization> all() {
+        return civilizationsById.values().stream().sorted(Comparator.comparingInt(Civilization::id)).toList();
+    }
+
     public void requestReport(Civilization civilization, Consumer<CivilizationReport> whenReported) {
         MemorySegment request = exchange.queue(Engine.MESSAGE_CIVILIZATION_REQUEST,
                 Engine.CIVILIZATION_REQUEST_MESSAGE_LAYOUT);
@@ -105,6 +110,7 @@ public final class Civilizations {
                 Engine.getInt(civilization, layout, "settlement_x"),
                 Engine.getInt(civilization, layout, "settlement_z"),
                 Engine.getInt(civilization, layout, "land_trees"),
+                Engine.getInt(civilization, layout, "is_watched") != 0,
                 Engine.getInt(civilization, layout, "goods_stock_count"),
                 Engine.getInt(civilization, layout, "citizen_count"),
                 Engine.getInt(civilization, layout, "plot_count"),

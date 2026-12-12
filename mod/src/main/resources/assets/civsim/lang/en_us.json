@@ -1,3 +1,4 @@
 {
-  "item.civsim.caravan": "Caravan"
+  "item.civsim.caravan": "Caravan",
+  "key.civsim.toggle_status_overlay": "Toggle the CivSim status overlay"
 }

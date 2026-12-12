@@ -4,6 +4,8 @@ import com.mojang.logging.LogUtils;
 import io.github.mbarneto.civsim.land.LandRequests;
 import io.github.mbarneto.civsim.materialize.HarvestedTrees;
 import io.github.mbarneto.civsim.materialize.Houses;
+import io.github.mbarneto.civsim.scenario.TwoRivalsScenario;
+import io.github.mbarneto.civsim.status.CivilizationStatusBroadcast;
 import io.github.mbarneto.civsim.watched.CitizenModels;
 import io.github.mbarneto.civsim.watched.Watchers;
 import net.neoforged.fml.common.Mod;
@@ -39,6 +41,8 @@ public final class CivSim {
         CitizenModels.register(exchange);
         Houses.register(exchange);
         HarvestedTrees.register(exchange);
+        CivilizationStatusBroadcast.register();
+        TwoRivalsScenario.registerIfRequested();
 
         goodsCatalogue = GoodsCatalogue.read(Engine.dataDirectory());
     }

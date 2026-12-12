@@ -30,6 +30,7 @@ public:
         int32_t* outbound_batch_size);
     void pause();
     void resume();
+    void set_step_length(std::chrono::nanoseconds new_step_length);
     int32_t civilization_count() const;
 
 private:
@@ -38,7 +39,7 @@ private:
     void step(const std::vector<uint8_t>& inbound_batch);
     void stop_after_failed_step(const std::string& failure);
 
-    const std::chrono::nanoseconds step_length;
+    std::chrono::nanoseconds step_length;
     const int64_t steps_per_day;
     const std::chrono::nanoseconds artificial_step_delay;
 
@@ -51,6 +52,7 @@ private:
     std::condition_variable wake_signal;
     bool stop_requested = false;
     bool paused = false;
+    bool step_length_changed = false;
     std::vector<uint8_t> pending_inbound;
     std::vector<uint8_t> pending_outbound;
     std::string step_failure;
