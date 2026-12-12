@@ -1,8 +1,6 @@
 package io.github.mbarneto.civsim.startsite;
 
 import io.github.mbarneto.civsim.CivSim;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -48,26 +46,10 @@ public final class StartSiteGameTests {
         tests.put("disabled_entries_are_left_out", ConstraintsAndScoresGameTest::disabledEntriesAreLeftOut);
         tests.put("invalid_entries_fail_naming_the_entry", ConstraintsAndScoresGameTest::invalidEntriesFailNamingTheEntry);
         tests.put("built_ins_load", ConstraintsAndScoresGameTest::builtInsLoad);
-        tests.put("write_world_gen_fixtures", writingFiles(FixturesGameTest::writeWorldGenFixtures));
-        tests.put("write_region_search_fixtures", writingFiles(FixturesGameTest::writeRegionSearchFixtures));
         tests.put("caravan_founds_a_civilization_at_the_nearest_start_site_and_tells_the_ruler", CaravanGameTest::caravanFoundsACivilizationAtTheNearestStartSiteAndTellsTheRuler);
         tests.put("two_rulers_using_caravans_never_receive_the_same_start_site", CaravanGameTest::twoRulersUsingCaravansNeverReceiveTheSameStartSite);
         tests.put("caravan_stays_with_a_clear_message_when_no_start_site_can_be_found", CaravanGameTest::caravanStaysWithAClearMessageWhenNoStartSiteCanBeFound);
         return tests;
-    }
-
-    private interface FileWritingTest {
-        void run(GameTestHelper helper) throws IOException;
-    }
-
-    private static Consumer<GameTestHelper> writingFiles(FileWritingTest test) {
-        return helper -> {
-            try {
-                test.run(helper);
-            } catch (IOException failedWrite) {
-                throw new UncheckedIOException(failedWrite);
-            }
-        };
     }
 
     private static Identifier testId(String name) {
