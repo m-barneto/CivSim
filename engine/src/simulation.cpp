@@ -232,7 +232,7 @@ void Simulation::report_civilization(int32_t civilization_id, MessageBatch& outb
         static_cast<int32_t>(civilization.stock_by_goods_id.size()),
         static_cast<int32_t>(civilization.citizens.size()),
         static_cast<int32_t>(civilization.plots.size()),
-        0});
+        civilization.is_watched ? 1 : 0});
     for (int32_t goods_id = 0; goods_id < static_cast<int32_t>(civilization.stock_by_goods_id.size()); ++goods_id) {
         outbound.append(CIVSIM_MESSAGE_GOODS_STOCK, civsim_goods_stock_message{
             civilization_id, goods_id, civilization.stock_by_goods_id[goods_id], 0});

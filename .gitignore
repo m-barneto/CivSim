@@ -1,6 +1,7 @@
 .gradle/
 build/
 run/
+run-scenario/
 out/
 .idea/
 *.iml

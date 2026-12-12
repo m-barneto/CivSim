@@ -7,6 +7,7 @@ public record CivilizationReport(
         int settlementX,
         int settlementZ,
         int landTrees,
+        boolean isWatched,
         List<GoodsStock> goodsStocks,
         List<Citizen> citizens,
         List<Plot> plots) {

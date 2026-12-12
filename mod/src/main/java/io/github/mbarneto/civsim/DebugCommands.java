@@ -107,7 +107,7 @@ public final class DebugCommands {
         return lines;
     }
 
-    private static String jobName(int job) {
+    public static String jobName(int job) {
         return switch (job) {
             case Engine.JOB_NONE -> "none";
             case Engine.JOB_GATHER_WOOD -> "gather wood";
@@ -115,7 +115,7 @@ public final class DebugCommands {
         };
     }
 
-    private static String taskName(int task) {
+    public static String taskName(int task) {
         return switch (task) {
             case Engine.TASK_IDLE -> "idle";
             case Engine.TASK_WALKING_TO_TREES -> "walking to trees";
@@ -129,7 +129,7 @@ public final class DebugCommands {
         };
     }
 
-    private static String stallName(int stallReason) {
+    public static String stallName(int stallReason) {
         return switch (stallReason) {
             case Engine.STALL_NONE -> "not stalled";
             case Engine.STALL_LAND_HAS_TOO_FEW_TREES -> "stalled: its Land has too few trees";

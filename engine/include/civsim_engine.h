@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 7
+#define CIVSIM_ENGINE_INTERFACE_VERSION 8
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -132,7 +132,7 @@ typedef struct civsim_civilization_message {
     int32_t goods_stock_count;
     int32_t citizen_count;
     int32_t plot_count;
-    int32_t padding;
+    int32_t is_watched;
 } civsim_civilization_message;
 
 typedef struct civsim_goods_stock_message {
@@ -221,6 +221,7 @@ CIVSIM_ENGINE_API int32_t civsim_engine_start(const civsim_engine_config* config
 CIVSIM_ENGINE_API int32_t civsim_engine_stop(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_pause(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_resume(void);
+CIVSIM_ENGINE_API int32_t civsim_engine_set_step_nanoseconds(int64_t step_nanoseconds);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_exchange(
     const uint8_t* inbound_batch,
