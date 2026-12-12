@@ -17,3 +17,12 @@ def buildEngine = tasks.register('buildEngine', Exec) {
 tasks.named('assemble') {
     dependsOn buildEngine
 }
+
+def testEngine = tasks.register('testEngine', Exec) {
+    dependsOn buildEngine
+    commandLine 'ctest', '--test-dir', engineBuildDir, '-C', 'Release', '--output-on-failure'
+}
+
+tasks.named('check') {
+    dependsOn testEngine
+}
