@@ -37,6 +37,7 @@ struct Citizen {
     Position destination{};
     int32_t plot_id = 0;
     int32_t felling_steps_done = 0;
+    int32_t steps_left_to_walk = 0;
 };
 
 struct Plot {
@@ -53,6 +54,7 @@ struct Civilization {
     std::vector<Citizen> citizens;
     std::vector<Plot> plots;
     bool is_watched = false;
+    bool is_led_by_ai_ruler = false;
 };
 
 struct ArrivingWatchers {
@@ -85,6 +87,7 @@ private:
     void replace_watchers_once_all_arrived();
     void notice_whether_watched(int32_t civilization_id, MessageBatch& outbound);
     void report_watched_civilization(int32_t civilization_id, MessageBatch& outbound) const;
+    void let_ai_ruler_give_orders(int32_t civilization_id, MessageBatch& outbound);
 
     bool is_founded(int32_t civilization_id) const;
     Civilization& civilization_named_by(int32_t civilization_id, const char* message_name);

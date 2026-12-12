@@ -1,5 +1,6 @@
 #include "simulation.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -15,6 +16,7 @@ constexpr int32_t STEPS_TO_FELL_A_TREE = 20;
 constexpr int32_t HOUSE_WOOD = 8;
 constexpr int32_t HOUSE_LABOUR_STEPS = 200;
 constexpr double WATCHED_DISTANCE = 192;
+constexpr int32_t AI_RULER_HOUSE_PLOT_EAST_OF_SETTLEMENT = 6;
 
 template <typename Payload>
 Payload read_payload(const uint8_t* payload_bytes) {
@@ -61,6 +63,38 @@ bool walk_to_destination(Citizen& citizen) {
     citizen.position.x += distance_x / distance * CITIZEN_DISTANCE_PER_STEP;
     citizen.position.z += distance_z / distance * CITIZEN_DISTANCE_PER_STEP;
     return false;
+}
+
+int32_t steps_to_walk(Position from, Position to) {
+    double distance = std::hypot(to.x - from.x, to.z - from.z);
+    return std::max(1, static_cast<int32_t>(std::ceil(distance / CITIZEN_DISTANCE_PER_STEP)));
+}
+
+bool let_walk_elapse(Citizen& citizen) {
+    if (citizen.steps_left_to_walk == 0) {
+        citizen.steps_left_to_walk = steps_to_walk(citizen.position, citizen.destination);
+    }
+    if (--citizen.steps_left_to_walk > 0) {
+        return false;
+    }
+    citizen.position = citizen.destination;
+    return true;
+}
+
+bool has_reached_destination(Citizen& citizen, bool is_watched) {
+    return is_watched ? walk_to_destination(citizen) : let_walk_elapse(citizen);
+}
+
+Position current_position(const Citizen& citizen) {
+    if (citizen.steps_left_to_walk == 0) {
+        return citizen.position;
+    }
+    double distance_x = citizen.destination.x - citizen.position.x;
+    double distance_z = citizen.destination.z - citizen.position.z;
+    double distance = std::hypot(distance_x, distance_z);
+    double distance_left = std::min(distance, citizen.steps_left_to_walk * CITIZEN_DISTANCE_PER_STEP);
+    return Position{citizen.destination.x - distance_x / distance * distance_left,
+        citizen.destination.z - distance_z / distance * distance_left};
 }
 
 void set_out(Citizen& citizen, int32_t task, Position destination) {
@@ -111,6 +145,9 @@ void Simulation::advance(MessageBatch& outbound) {
         if (watchers_were_replaced) {
             notice_whether_watched(civilization_id, outbound);
         }
+        if (civilization.is_led_by_ai_ruler && civilization.plots.empty()) {
+            let_ai_ruler_give_orders(civilization_id, outbound);
+        }
         for (Citizen& citizen : civilization.citizens) {
             advance_citizen(civilization, citizen);
         }
@@ -125,7 +162,12 @@ int32_t Simulation::civilization_count() const {
 }
 
 void Simulation::found_civilization(const civsim_found_civilization_message& order, MessageBatch& outbound) {
+    if (order.ruler != CIVSIM_RULER_PLAYER && order.ruler != CIVSIM_RULER_AI) {
+        throw std::invalid_argument("a Civilization was to be founded at (" + std::to_string(order.x) + ", "
+            + std::to_string(order.z) + ") with unknown Ruler kind " + std::to_string(order.ruler));
+    }
     Civilization civilization{order.x, order.z, caravan.goods_amounts_by_goods_id, {}, {}};
+    civilization.is_led_by_ai_ruler = order.ruler == CIVSIM_RULER_AI;
     civilization.citizens.assign(static_cast<size_t>(caravan.settler_count),
         Citizen{settlement_position(civilization)});
     civilizations.push_back(civilization);
@@ -241,6 +283,12 @@ void Simulation::notice_whether_watched(int32_t civilization_id, MessageBatch& o
     }
     if (is_watched != civilization.is_watched) {
         civilization.is_watched = is_watched;
+        if (is_watched) {
+            for (Citizen& citizen : civilization.citizens) {
+                citizen.position = current_position(citizen);
+                citizen.steps_left_to_walk = 0;
+            }
+        }
         outbound.append(CIVSIM_MESSAGE_CIVILIZATION_WATCHED,
             civsim_civilization_watched_message{civilization_id, is_watched ? 1 : 0});
     }
@@ -265,10 +313,20 @@ void Simulation::report_watched_civilization(int32_t civilization_id, MessageBat
     });
 }
 
+void Simulation::let_ai_ruler_give_orders(int32_t civilization_id, MessageBatch& outbound) {
+    const Civilization& civilization = civilizations[civilization_id];
+    int32_t wood_gatherers = static_cast<int32_t>(civilization.citizens.size()) / 2;
+    set_job_citizens(civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, wood_gatherers, 0},
+        outbound);
+    place_house_plot(civsim_place_house_plot_message{civilization_id,
+        civilization.settlement_x + AI_RULER_HOUSE_PLOT_EAST_OF_SETTLEMENT, civilization.settlement_z, 0}, outbound);
+}
+
 civsim_citizen_message Simulation::citizen_message_of(int32_t civilization_id, int32_t citizen_id) const {
     const Citizen& citizen = civilizations[civilization_id].citizens[citizen_id];
+    Position position = current_position(citizen);
     return civsim_citizen_message{
-        civilization_id, citizen_id, citizen.position.x, citizen.position.z,
+        civilization_id, citizen_id, position.x, position.z,
         citizen.job, citizen.task, citizen.carried_wood, 0};
 }
 
@@ -357,7 +415,7 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
             choose_task(civilization, citizen);
             break;
         case CIVSIM_TASK_WALKING_TO_TREES:
-            if (walk_to_destination(citizen)) {
+            if (has_reached_destination(citizen, civilization.is_watched)) {
                 citizen.task = CIVSIM_TASK_FELLING_TREE;
                 citizen.felling_steps_done = 0;
             }
@@ -376,14 +434,14 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
             break;
         }
         case CIVSIM_TASK_CARRYING_WOOD_TO_STOCK:
-            if (walk_to_destination(citizen)) {
+            if (has_reached_destination(citizen, civilization.is_watched)) {
                 stored_wood += citizen.carried_wood;
                 citizen.carried_wood = 0;
                 citizen.task = CIVSIM_TASK_IDLE;
             }
             break;
         case CIVSIM_TASK_WALKING_TO_STOCK:
-            if (walk_to_destination(citizen)) {
+            if (has_reached_destination(citizen, civilization.is_watched)) {
                 if (stored_wood > 0 && wood_still_to_fetch_for(civilization, citizen.plot_id) > 0) {
                     --stored_wood;
                     citizen.carried_wood = 1;
@@ -395,14 +453,14 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
             }
             break;
         case CIVSIM_TASK_CARRYING_WOOD_TO_PLOT:
-            if (walk_to_destination(citizen)) {
+            if (has_reached_destination(citizen, civilization.is_watched)) {
                 civilization.plots[citizen.plot_id].wood_delivered += citizen.carried_wood;
                 citizen.carried_wood = 0;
                 citizen.task = CIVSIM_TASK_IDLE;
             }
             break;
         case CIVSIM_TASK_WALKING_TO_PLOT:
-            if (walk_to_destination(citizen)) {
+            if (has_reached_destination(citizen, civilization.is_watched)) {
                 citizen.task = CIVSIM_TASK_BUILDING;
             }
             break;

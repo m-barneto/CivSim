@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 6
+#define CIVSIM_ENGINE_INTERFACE_VERSION 7
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -39,6 +39,9 @@
 #define CIVSIM_MESSAGE_HARVESTED_LAND_CELL 19
 
 #define CIVSIM_LAND_CELL_SIZE 16
+
+#define CIVSIM_RULER_PLAYER 1
+#define CIVSIM_RULER_AI 2
 
 #define CIVSIM_JOB_NONE 0
 #define CIVSIM_JOB_GATHER_WOOD 1
@@ -82,6 +85,8 @@ typedef struct civsim_calendar_message {
 typedef struct civsim_found_civilization_message {
     int32_t x;
     int32_t z;
+    int32_t ruler;
+    int32_t padding;
 } civsim_found_civilization_message;
 
 typedef struct civsim_land_request_message {

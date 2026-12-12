@@ -51,6 +51,10 @@ public final class Civilizations {
                 Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT);
         Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "x", settlementX);
         Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "z", settlementZ);
+        Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "ruler", switch (ruler) {
+            case PlayerRuler playerRuler -> Engine.RULER_PLAYER;
+            case AiRuler aiRuler -> Engine.RULER_AI;
+        });
         awaitedReports.add(report -> {
             if (report.settlementX() != settlementX || report.settlementZ() != settlementZ
                     || civilizationsById.containsKey(report.civilizationId())) {
