@@ -82,10 +82,10 @@ void Simulation::handle_inbound(int32_t kind, const uint8_t* payload, MessageBat
             remember_untouched_land_cell(read_payload<civsim_land_cell_message>(payload));
             break;
         case CIVSIM_MESSAGE_SET_JOB_CITIZENS:
-            set_job_citizens(read_payload<civsim_set_job_citizens_message>(payload));
+            set_job_citizens(read_payload<civsim_set_job_citizens_message>(payload), outbound);
             break;
         case CIVSIM_MESSAGE_PLACE_HOUSE_PLOT:
-            place_house_plot(read_payload<civsim_place_house_plot_message>(payload));
+            place_house_plot(read_payload<civsim_place_house_plot_message>(payload), outbound);
             break;
         case CIVSIM_MESSAGE_CIVILIZATION_REQUEST:
             report_civilization(read_payload<civsim_civilization_request_message>(payload).civilization_id, outbound);
@@ -131,16 +131,21 @@ void Simulation::remember_untouched_land_cell(const civsim_land_cell_message& an
     land.try_emplace({answer.cell_x, answer.cell_z}, LandCell{answer.biome, answer.ground_height, answer.trees});
 }
 
-void Simulation::set_job_citizens(const civsim_set_job_citizens_message& order) {
-    Civilization& civilization = civilization_named_by(order.civilization_id, "set-Job-Citizens order");
-    if (order.job != CIVSIM_JOB_GATHER_WOOD) {
-        throw std::invalid_argument("set-Job-Citizens order names unknown Job " + std::to_string(order.job));
+void Simulation::set_job_citizens(const civsim_set_job_citizens_message& order, MessageBatch& outbound) {
+    auto refuse = [&](int32_t reason) {
+        outbound.append(CIVSIM_MESSAGE_ORDER_REFUSED, civsim_order_refused_message{
+            CIVSIM_MESSAGE_SET_JOB_CITIZENS, order.civilization_id, reason, 0});
+    };
+    if (!is_founded(order.civilization_id)) {
+        return refuse(CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION);
     }
+    if (order.job != CIVSIM_JOB_GATHER_WOOD) {
+        return refuse(CIVSIM_REFUSAL_UNKNOWN_JOB);
+    }
+    Civilization& civilization = civilizations[order.civilization_id];
     int32_t citizen_count = static_cast<int32_t>(civilization.citizens.size());
     if (order.citizen_count < 0 || order.citizen_count > citizen_count) {
-        throw std::invalid_argument("set-Job-Citizens order asks for " + std::to_string(order.citizen_count)
-            + " Citizens, but Civilization " + std::to_string(order.civilization_id) + " has "
-            + std::to_string(citizen_count));
+        return refuse(CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE);
     }
     for (int32_t citizen_id = 0; citizen_id < citizen_count; ++citizen_id) {
         civilization.citizens[citizen_id].job =
@@ -148,8 +153,13 @@ void Simulation::set_job_citizens(const civsim_set_job_citizens_message& order) 
     }
 }
 
-void Simulation::place_house_plot(const civsim_place_house_plot_message& order) {
-    civilization_named_by(order.civilization_id, "place-house-Plot order").plots.push_back(Plot{order.x, order.z});
+void Simulation::place_house_plot(const civsim_place_house_plot_message& order, MessageBatch& outbound) {
+    if (!is_founded(order.civilization_id)) {
+        outbound.append(CIVSIM_MESSAGE_ORDER_REFUSED, civsim_order_refused_message{
+            CIVSIM_MESSAGE_PLACE_HOUSE_PLOT, order.civilization_id, CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION, 0});
+        return;
+    }
+    civilizations[order.civilization_id].plots.push_back(Plot{order.x, order.z});
 }
 
 void Simulation::report_civilization(int32_t civilization_id, MessageBatch& outbound) {
@@ -184,8 +194,12 @@ void Simulation::report_civilization(int32_t civilization_id, MessageBatch& outb
     }
 }
 
+bool Simulation::is_founded(int32_t civilization_id) const {
+    return civilization_id >= 0 && civilization_id < civilization_count();
+}
+
 Civilization& Simulation::civilization_named_by(int32_t civilization_id, const char* message_name) {
-    if (civilization_id < 0 || civilization_id >= civilization_count()) {
+    if (!is_founded(civilization_id)) {
         throw std::invalid_argument(std::string(message_name) + " names unknown Civilization "
             + std::to_string(civilization_id) + "; " + std::to_string(civilization_count())
             + " Civilizations have been founded");

@@ -51,6 +51,7 @@ foreach(harness_test
     wood_gatherers_turn_the_trees_of_the_land_into_stored_wood
     placed_plot_becomes_a_finished_house_and_its_wood_is_consumed
     house_on_land_without_trees_is_never_finished_and_says_why
+    refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_order
 )
     add_test(NAME ${harness_test} COMMAND civsim_engine_harness ${harness_test})
 endforeach()
