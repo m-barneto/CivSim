@@ -27,7 +27,7 @@ public final class CivilizationStatusOverlay {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Identifier LAYER_ID = Identifier.fromNamespaceAndPath(CivSim.MOD_ID, "civilization_status");
     private static final KeyMapping TOGGLE_KEY = new KeyMapping("key.civsim.toggle_status_overlay",
-            InputConstants.Type.KEYBOARD, InputConstants.KEY_O, KeyMapping.Category.MISC);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_K, KeyMapping.Category.MISC);
     private static final int MARGIN = 2;
     private static final int PADDING = 3;
     private static final int BACKGROUND_COLOUR = 0xA0000000;
