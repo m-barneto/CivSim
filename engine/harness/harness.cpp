@@ -63,7 +63,7 @@ std::optional<int64_t> exchange(bool request_calendar) {
         "expected exactly one calendar message, got an outbound batch of "
             + std::to_string(outbound_batch_size) + " bytes");
     std::memcpy(&header, outbound_batch, sizeof(header));
-    require(header.kind == CIVSIM_MESSAGE_CALENDAR && header.payload_size == sizeof(calendar),
+    require(header.kind == CIVSIM_MESSAGE_CALENDAR && header.payload_size == static_cast<int32_t>(sizeof(calendar)),
         "outbound message is not a calendar message");
     std::memcpy(&calendar, outbound_batch + sizeof(header), sizeof(calendar));
     return calendar.day;
