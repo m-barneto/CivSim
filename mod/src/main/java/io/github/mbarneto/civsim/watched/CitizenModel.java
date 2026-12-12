@@ -24,7 +24,7 @@ public final class CitizenModel extends Villager {
         snapTo(x, y, z);
     }
 
-    public void standFacingTheWayItCame(double x, double y, double z) {
+    public void standFacingWhereItHeads(double x, double y, double z) {
         double movedX = x - getX();
         double movedZ = z - getZ();
         float yaw = movedX == 0 && movedZ == 0 ? getYRot() : (float) Mth.atan2(-movedX, movedZ) * Mth.RAD_TO_DEG;

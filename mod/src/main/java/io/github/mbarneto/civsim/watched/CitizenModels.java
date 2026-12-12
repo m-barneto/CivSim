@@ -49,7 +49,7 @@ public final class CitizenModels {
         }
         int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ());
         if (model != null && model.isAlive()) {
-            model.standFacingTheWayItCame(x, surfaceY, z);
+            model.standFacingWhereItHeads(x, surfaceY, z);
             return;
         }
         if (model != null) {

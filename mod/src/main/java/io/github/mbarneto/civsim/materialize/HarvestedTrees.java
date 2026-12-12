@@ -61,8 +61,8 @@ public final class HarvestedTrees {
         int northEdge = cell.cellZ() * Engine.LAND_CELL_SIZE;
         int eastEdge = westEdge + Engine.LAND_CELL_SIZE - 1;
         int southEdge = northEdge + Engine.LAND_CELL_SIZE - 1;
-        if (!level.hasChunksAt(westEdge - TREE_REACH, northEdge - TREE_REACH, eastEdge + TREE_REACH,
-                southEdge + TREE_REACH)) {
+        if (!level.hasChunksAt(westEdge - Engine.LAND_CELL_SIZE, northEdge - Engine.LAND_CELL_SIZE,
+                eastEdge + Engine.LAND_CELL_SIZE, southEdge + Engine.LAND_CELL_SIZE)) {
             return;
         }
 

@@ -50,8 +50,8 @@ public final class Houses {
             return;
         }
         ServerLevel level = server.overworld();
-        if (!level.hasChunksAt(plotX + HouseShape.WEST_EDGE, plotZ, plotX + HouseShape.EAST_EDGE,
-                plotZ + HouseShape.SOUTH_EDGE)) {
+        if (!level.hasChunksAt(plotX + HouseShape.WEST_EDGE - 1, plotZ - 1, plotX + HouseShape.EAST_EDGE + 1,
+                plotZ + HouseShape.SOUTH_EDGE + 1)) {
             return;
         }
         BlockPos doorstep = house != null ? house.doorstep() : new BlockPos(plotX,
