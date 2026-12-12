@@ -1,0 +1,19 @@
+plugins {
+    id 'base'
+}
+
+def engineSourceDir = file('engine')
+def engineBuildDir = file('engine/build')
+
+def configureEngine = tasks.register('configureEngine', Exec) {
+    commandLine 'cmake', '-S', engineSourceDir, '-B', engineBuildDir, '-DCMAKE_BUILD_TYPE=Release'
+}
+
+def buildEngine = tasks.register('buildEngine', Exec) {
+    dependsOn configureEngine
+    commandLine 'cmake', '--build', engineBuildDir, '--config', 'Release'
+}
+
+tasks.named('assemble') {
+    dependsOn buildEngine
+}

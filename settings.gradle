@@ -1,0 +1,17 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+    }
+    plugins {
+        id 'net.neoforged.moddev' version "${moddev_version}"
+        id 'org.gradle.toolchains.foojay-resolver-convention' version "${foojay_resolver_version}"
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention'
+}
+
+rootProject.name = 'civsim'
+
+include ':mod'

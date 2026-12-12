@@ -4,5 +4,6 @@ Java reaches the engine through the Foreign Function & Memory API against a plai
 
 ## Consequences
 
-- The JVM must be started with `--enable-native-access`, which JNI would not need; getting that flag onto players' launchers and servers is an unsolved distribution problem.
+- On Java 25 native access is not required, only warned about: without it the JVM prints a restricted-method warning once and the call proceeds. Under `--illegal-native-access=deny`, which the JDK has announced as a future default, loading the engine fails with `IllegalCallerException`.
+- The mod's code runs in the named module `civsim` (its mod id), in a module layer NeoForge builds at runtime, so `--enable-native-access` cannot grant it access: `=civsim` is rejected at startup as an unknown module, and the `=ALL-UNNAMED` NeoForge already passes does not cover a named module. The dev run passes `--illegal-native-access=allow` to silence the warning; granting the module access once the JDK denies by default is unsolved.
 - Struct layouts are written by hand on both sides, so the library's interface version and struct sizes must be checked when it loads.
