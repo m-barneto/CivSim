@@ -1,39 +1,51 @@
 package io.github.mbarneto.civsim.materialize;
 
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.mbarneto.civsim.Engine;
 import io.github.mbarneto.civsim.EngineExchange;
+import io.github.mbarneto.civsim.SavedRecords;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import org.slf4j.Logger;
 
 public final class Houses {
     private record PlotKey(int civilizationId, int plotId) {}
 
-    private record MaterializedPlot(int clearedGroundY, int clearedColumnCount, int placedBlockCount) {}
+    private record MaterializedPlot(int civilizationId, int plotId, int clearedGroundY, int clearedColumnCount,
+            int placedBlockCount) {
+        static final Codec<MaterializedPlot> CODEC = RecordCodecBuilder.create(fields -> fields.group(
+                Codec.INT.fieldOf("civilization_id").forGetter(MaterializedPlot::civilizationId),
+                Codec.INT.fieldOf("plot_id").forGetter(MaterializedPlot::plotId),
+                Codec.INT.fieldOf("cleared_ground_y").forGetter(MaterializedPlot::clearedGroundY),
+                Codec.INT.fieldOf("cleared_column_count").forGetter(MaterializedPlot::clearedColumnCount),
+                Codec.INT.fieldOf("placed_block_count").forGetter(MaterializedPlot::placedBlockCount))
+                .apply(fields, MaterializedPlot::new));
+
+        PlotKey key() {
+            return new PlotKey(civilizationId, plotId);
+        }
+    }
 
     private static final Logger LOGGER = LogUtils.getLogger();
-
-    private final Map<PlotKey, MaterializedPlot> materializedPlotsByKey = new HashMap<>();
+    private static final SavedDataType<SavedRecords<PlotKey, MaterializedPlot>> MATERIALIZED_PLOTS =
+            SavedRecords.type("materialized_plots", MaterializedPlot.CODEC, MaterializedPlot::key);
 
     private Houses() {}
 
     public static void register(EngineExchange exchange) {
-        Houses houses = new Houses();
-        exchange.receive(Engine.MESSAGE_WATCHED_PLOT, Engine.PLOT_MESSAGE_LAYOUT, houses::materializeProgress);
-        NeoForge.EVENT_BUS.addListener(houses::forgetMaterializedPlots);
+        exchange.receive(Engine.MESSAGE_WATCHED_PLOT, Engine.PLOT_MESSAGE_LAYOUT, Houses::materializeProgress);
     }
 
-    private void materializeProgress(MinecraftServer server, MemorySegment plot) {
+    private static void materializeProgress(MinecraftServer server, MemorySegment plot) {
         StructLayout layout = Engine.PLOT_MESSAGE_LAYOUT;
         PlotKey key = new PlotKey(Engine.getInt(plot, layout, "civilization_id"),
                 Engine.getInt(plot, layout, "plot_id"));
@@ -55,9 +67,10 @@ public final class Houses {
                     + " of Civilization " + key.civilizationId() + " before it was Cleared");
         }
 
-        MaterializedPlot materialized = materializedPlotsByKey.get(key);
-        int alreadyClearedColumnCount = materialized == null ? 0 : materialized.clearedColumnCount();
-        int placedBlockCount = materialized == null ? 0 : materialized.placedBlockCount();
+        SavedRecords<PlotKey, MaterializedPlot> materializedPlots = SavedRecords.ofOverworld(server, MATERIALIZED_PLOTS);
+        Optional<MaterializedPlot> materialized = materializedPlots.get(key);
+        int alreadyClearedColumnCount = materialized.map(MaterializedPlot::clearedColumnCount).orElse(0);
+        int placedBlockCount = materialized.map(MaterializedPlot::placedBlockCount).orElse(0);
         if (clearedColumnCount == alreadyClearedColumnCount && builtBlockCount == placedBlockCount) {
             return;
         }
@@ -66,8 +79,8 @@ public final class Houses {
                 plotX + PlotClearing.EAST_EDGE + 1, plotZ + PlotClearing.SOUTH_EDGE + 1)) {
             return;
         }
-        int clearedGroundY = materialized != null ? materialized.clearedGroundY()
-                : PlotClearing.groundYAtCentre(level, plotX, plotZ);
+        int clearedGroundY = materialized.map(MaterializedPlot::clearedGroundY)
+                .orElseGet(() -> PlotClearing.groundYAtCentre(level, plotX, plotZ));
 
         PlotClearing.clearColumns(level, plotX, plotZ, clearedGroundY, alreadyClearedColumnCount,
                 clearedColumnCount);
@@ -75,7 +88,8 @@ public final class Houses {
         for (HouseShape.HouseBlock block : blocks.subList(placedBlockCount, builtBlockCount)) {
             level.setBlock(doorstep.offset(block.east(), block.up(), block.south()), block.state(), Block.UPDATE_ALL);
         }
-        materializedPlotsByKey.put(key, new MaterializedPlot(clearedGroundY, clearedColumnCount, builtBlockCount));
+        materializedPlots.put(new MaterializedPlot(key.civilizationId(), key.plotId(), clearedGroundY,
+                clearedColumnCount, builtBlockCount));
 
         if (clearedColumnCount != alreadyClearedColumnCount
                 && (alreadyClearedColumnCount == 0 || clearedColumnCount == PlotClearing.COLUMN_COUNT)) {
@@ -87,9 +101,5 @@ public final class Houses {
             LOGGER.info("Materialized {} of {} blocks of the house on Plot {} of Civilization {}, its doorstep at {}",
                     builtBlockCount, blocks.size(), key.plotId(), key.civilizationId(), doorstep.toShortString());
         }
-    }
-
-    private void forgetMaterializedPlots(ServerStoppedEvent event) {
-        materializedPlotsByKey.clear();
     }
 }

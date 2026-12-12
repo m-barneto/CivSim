@@ -160,9 +160,10 @@ public final class Engine {
             ValueLayout.JAVA_LONG.withName("step_nanoseconds"),
             ValueLayout.JAVA_LONG.withName("steps_per_day"),
             ValueLayout.JAVA_LONG.withName("artificial_step_delay_nanoseconds"),
-            ValueLayout.ADDRESS.withName("data_directory_utf8"));
+            ValueLayout.ADDRESS.withName("data_directory_utf8"),
+            ValueLayout.ADDRESS.withName("save_file_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 10;
+    private static final int EXPECTED_INTERFACE_VERSION = 11;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
@@ -175,6 +176,7 @@ public final class Engine {
     private final MethodHandle pauseFunction;
     private final MethodHandle resumeFunction;
     private final MethodHandle setStepNanosecondsFunction;
+    private final MethodHandle saveFunction;
     private final MethodHandle exchangeFunction;
     private final MethodHandle lastErrorFunction;
 
@@ -187,6 +189,7 @@ public final class Engine {
         resumeFunction = bind(library, "civsim_engine_resume", RETURNS_INT);
         setStepNanosecondsFunction = bind(library, "civsim_engine_set_step_nanoseconds",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
+        saveFunction = bind(library, "civsim_engine_save", RETURNS_INT);
         exchangeFunction = bind(library, "civsim_engine_exchange",
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
                         ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
@@ -250,13 +253,16 @@ public final class Engine {
         return callReturningInt(civilizationCountFunction);
     }
 
-    public void start(Duration stepLength, long stepsPerDay) {
+    public void start(Duration stepLength, long stepsPerDay, Path saveFile) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment config = arena.allocate(CONFIG_LAYOUT);
-            config.set(ValueLayout.JAVA_LONG, 0, stepLength.toNanos());
-            config.set(ValueLayout.JAVA_LONG, 8, stepsPerDay);
-            config.set(ValueLayout.JAVA_LONG, 16, 0L);
-            config.set(ValueLayout.ADDRESS, 24, arena.allocateFrom(dataDirectory().toString()));
+            config.set(ValueLayout.JAVA_LONG, fieldOffset(CONFIG_LAYOUT, "step_nanoseconds"), stepLength.toNanos());
+            config.set(ValueLayout.JAVA_LONG, fieldOffset(CONFIG_LAYOUT, "steps_per_day"), stepsPerDay);
+            config.set(ValueLayout.JAVA_LONG, fieldOffset(CONFIG_LAYOUT, "artificial_step_delay_nanoseconds"), 0L);
+            config.set(ValueLayout.ADDRESS, fieldOffset(CONFIG_LAYOUT, "data_directory_utf8"),
+                    arena.allocateFrom(dataDirectory().toString()));
+            config.set(ValueLayout.ADDRESS, fieldOffset(CONFIG_LAYOUT, "save_file_utf8"),
+                    arena.allocateFrom(saveFile.toString()));
             requireOk((int) startFunction.invokeExact(config));
         } catch (Throwable failure) {
             throw callFailed(failure);
@@ -265,6 +271,10 @@ public final class Engine {
 
     public void stop() {
         requireOk(callReturningInt(stopFunction));
+    }
+
+    public void save() {
+        requireOk(callReturningInt(saveFunction));
     }
 
     public void pause() {

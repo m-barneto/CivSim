@@ -169,6 +169,15 @@ int32_t civsim_engine_set_step_nanoseconds(int64_t step_nanoseconds) {
     });
 }
 
+int32_t civsim_engine_save(void) {
+    return report_failure_of("civsim_engine_save", [] {
+        if (running_engine == nullptr) {
+            throw std::logic_error("the engine is not started");
+        }
+        running_engine->save();
+    });
+}
+
 int32_t civsim_engine_exchange(
     const uint8_t* inbound_batch,
     int32_t inbound_batch_size,

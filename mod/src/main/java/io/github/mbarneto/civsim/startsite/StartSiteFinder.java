@@ -1,9 +1,10 @@
 package io.github.mbarneto.civsim.startsite;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.mbarneto.civsim.CivSim;
-import java.util.HashSet;
+import io.github.mbarneto.civsim.SavedRecords;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -12,27 +13,47 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 @EventBusSubscriber(modid = CivSim.MOD_ID)
 public final class StartSiteFinder {
+    private record ClaimedRegion(int regionX, int regionZ) {
+        static final Codec<ClaimedRegion> CODEC = RecordCodecBuilder.create(fields -> fields.group(
+                Codec.INT.fieldOf("region_x").forGetter(ClaimedRegion::regionX),
+                Codec.INT.fieldOf("region_z").forGetter(ClaimedRegion::regionZ))
+                .apply(fields, ClaimedRegion::new));
+
+        static ClaimedRegion of(Region region) {
+            return new ClaimedRegion(region.x(), region.z());
+        }
+    }
+
     public static final RegionGrid REGION_GRID = new RegionGrid(512, 32);
     public static final double MINIMUM_SITE_SCORE = 0;
     private static final int FARTHEST_RING_OF_REGIONS_SEARCHED = 4;
+    private static final SavedDataType<SavedRecords<ClaimedRegion, ClaimedRegion>> REGIONS_WITH_CLAIMED_SITE =
+            SavedRecords.type("regions_with_claimed_start_site", ClaimedRegion.CODEC, claimedRegion -> claimedRegion);
 
     private static Optional<StartSiteFinder> ofOverworld;
 
     private final Surveyor surveyor;
     private final RegionGrid grid;
     private final Supplier<ConstraintsAndScores> constraintsAndScoresInForce;
-    private final Set<Region> regionsWithClaimedSite = new HashSet<>();
+    private final SavedRecords<ClaimedRegion, ClaimedRegion> regionsWithClaimedSite;
 
     public StartSiteFinder(Surveyor surveyor, Supplier<ConstraintsAndScores> constraintsAndScoresInForce) {
+        this(surveyor, constraintsAndScoresInForce, REGIONS_WITH_CLAIMED_SITE.constructor().get());
+    }
+
+    private StartSiteFinder(Surveyor surveyor, Supplier<ConstraintsAndScores> constraintsAndScoresInForce,
+            SavedRecords<ClaimedRegion, ClaimedRegion> regionsWithClaimedSite) {
         this.surveyor = surveyor;
         this.grid = surveyor.grid();
         this.constraintsAndScoresInForce = constraintsAndScoresInForce;
+        this.regionsWithClaimedSite = regionsWithClaimedSite;
     }
 
     public static Optional<StartSiteFinder> ofOverworld(MinecraftServer server) {
@@ -46,7 +67,8 @@ public final class StartSiteFinder {
                     ? Optional.of(new StartSiteFinder(
                             new Surveyor(generator, overworldBiomeTable, overworld.getChunkSource().randomState(),
                                     overworld, REGION_GRID),
-                            ConstraintsAndScores::inForce))
+                            ConstraintsAndScores::inForce,
+                            SavedRecords.ofOverworld(server, REGIONS_WITH_CLAIMED_SITE)))
                     : Optional.empty();
         }
         return ofOverworld;
@@ -76,7 +98,7 @@ public final class StartSiteFinder {
                     Region region = new Region(grid, regionX, regionZ);
                     boolean onRing = Math.max(Math.abs(regionX - originRegion.x()),
                             Math.abs(regionZ - originRegion.z())) == ring;
-                    if (!onRing || regionsWithClaimedSite.contains(region)) {
+                    if (!onRing || regionsWithClaimedSite.contains(ClaimedRegion.of(region))) {
                         continue;
                     }
                     Optional<CandidateSite> candidateSite = RegionSearch
@@ -92,7 +114,7 @@ public final class StartSiteFinder {
                 }
             }
         }
-        nearest.ifPresent(site -> regionsWithClaimedSite.add(site.region()));
+        nearest.ifPresent(site -> regionsWithClaimedSite.put(ClaimedRegion.of(site.region())));
         return nearest;
     }
 }

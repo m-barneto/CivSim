@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 10
+#define CIVSIM_ENGINE_INTERFACE_VERSION 11
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -78,6 +78,7 @@ typedef struct civsim_engine_config {
     int64_t steps_per_day;
     int64_t artificial_step_delay_nanoseconds;
     const char* data_directory_utf8;
+    const char* save_file_utf8;
 } civsim_engine_config;
 
 typedef struct civsim_message_header {
@@ -232,6 +233,7 @@ CIVSIM_ENGINE_API int32_t civsim_engine_pause(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_resume(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_step_while_paused(int64_t step_count);
 CIVSIM_ENGINE_API int32_t civsim_engine_set_step_nanoseconds(int64_t step_nanoseconds);
+CIVSIM_ENGINE_API int32_t civsim_engine_save(void);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_exchange(
     const uint8_t* inbound_batch,

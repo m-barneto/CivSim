@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -38,9 +39,10 @@ void require_ok(int32_t status, const char* call) {
     }
 }
 
-void start_engine(nanoseconds step_length, int64_t steps_per_day, nanoseconds artificial_step_delay) {
-    civsim_engine_config config{
-        step_length.count(), steps_per_day, artificial_step_delay.count(), CIVSIM_HARNESS_DATA_DIRECTORY};
+void start_engine(nanoseconds step_length, int64_t steps_per_day, nanoseconds artificial_step_delay,
+        const char* save_file = nullptr) {
+    civsim_engine_config config{step_length.count(), steps_per_day, artificial_step_delay.count(),
+        CIVSIM_HARNESS_DATA_DIRECTORY, save_file};
     require_ok(civsim_engine_start(&config), "civsim_engine_start");
 }
 
@@ -955,6 +957,114 @@ void watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots() {
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
+void saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_house() {
+    constexpr int32_t settlement_x = 100;
+    constexpr int32_t settlement_z = -40;
+    constexpr int32_t late_settlement_x = settlement_x + 625 * CIVSIM_LAND_CELL_SIZE;
+    constexpr int32_t late_settlement_trees = 4;
+    constexpr int32_t steps_compared_after_loading = 60;
+    constexpr nanoseconds step_that_never_elapses = std::chrono::hours(1);
+    const std::map<std::pair<int32_t, int32_t>, int32_t> fake_land_trees_by_cell{
+        {{6, -3}, 5}, {{7, -3}, 5}, {{6, -2}, 5}, {{631, -3}, late_settlement_trees}};
+    const std::string save_file = std::string(CIVSIM_HARNESS_SAVE_DIRECTORY) + "/saved_civilization.save";
+    std::filesystem::remove(std::filesystem::path(save_file));
+
+    auto request_calendar = [](Host& host) {
+        civsim_message_header calendar_request{CIVSIM_MESSAGE_CALENDAR_REQUEST, 0};
+        const uint8_t* request_bytes = reinterpret_cast<const uint8_t*>(&calendar_request);
+        host.inbound_batch.insert(host.inbound_batch.end(), request_bytes, request_bytes + sizeof(calendar_request));
+    };
+    auto same_messages = [](const auto& first_messages, const auto& second_messages) {
+        return first_messages.size() == second_messages.size()
+            && std::memcmp(first_messages.data(), second_messages.data(),
+                   first_messages.size() * sizeof(first_messages[0])) == 0;
+    };
+    auto is_walking = [](const civsim_citizen_message& citizen) {
+        return citizen.task == CIVSIM_TASK_WALKING_TO_TREES || citizen.task == CIVSIM_TASK_CARRYING_WOOD_TO_STOCK
+            || citizen.task == CIVSIM_TASK_WALKING_TO_STOCK || citizen.task == CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
+            || citizen.task == CIVSIM_TASK_WALKING_TO_PLOT || citizen.task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT;
+    };
+    auto is_felling = [](const civsim_citizen_message& citizen) { return citizen.task == CIVSIM_TASK_FELLING_TREE; };
+
+    start_engine(step_that_never_elapses, 1, nanoseconds(0), save_file.c_str());
+    require(civsim_engine_civilization_count() == 0, "an engine started on a save file that does not exist is not empty");
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
+    Host before_saving;
+    before_saving.fake_land_trees_by_cell = fake_land_trees_by_cell;
+    int32_t untouched_trees = before_saving.fake_land_trees() - late_settlement_trees;
+    before_saving.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
+        civsim_found_civilization_message{settlement_x, settlement_z, CIVSIM_RULER_PLAYER, 0});
+    before_saving.take_step_while_paused();
+    int32_t civilization_id = before_saving.take_report_of_last_step().civilization.civilization_id;
+    before_saving.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
+    before_saving.send(CIVSIM_MESSAGE_PLACE_HOUSE_PLOT,
+        civsim_place_house_plot_message{civilization_id, settlement_x + 10, settlement_z + 6, 0});
+
+    auto is_partway = [&](const CivilizationReport& report) {
+        return report.civilization.land_trees < untouched_trees && report.plots.size() == 1
+            && report.plots[0].clearing_labour_done > 0 && report.plots[0].labour_done == 0
+            && std::any_of(report.citizens.begin(), report.citizens.end(), is_walking)
+            && std::any_of(report.citizens.begin(), report.citizens.end(), is_felling);
+    };
+    for (int64_t step = 0; !is_partway(before_saving.observe_after_step_while_paused(civilization_id)); ++step) {
+        require(step < STEPS_A_PAUSED_TEST_WAITS, "the Civilization never got partway to its house");
+    }
+    before_saving.send(CIVSIM_MESSAGE_FOUND_CIVILIZATION,
+        civsim_found_civilization_message{late_settlement_x, settlement_z, CIVSIM_RULER_PLAYER, 0});
+    before_saving.take_step_while_paused();
+    int32_t late_civilization_id = before_saving.take_report_of_last_step().civilization.civilization_id;
+    require_ok(civsim_engine_save(), "civsim_engine_save");
+
+    std::vector<CivilizationReport> reports_after_saving;
+    request_calendar(before_saving);
+    for (int32_t step = 0; step < steps_compared_after_loading; ++step) {
+        reports_after_saving.push_back(before_saving.observe_after_step_while_paused(civilization_id));
+    }
+    require(is_partway(reports_after_saving[0]), "the saved Civilization was not partway, so the test proved less");
+    int64_t day_after_saving = before_saving.calendar_day.value();
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+
+    start_engine(step_that_never_elapses, 1, nanoseconds(0), save_file.c_str());
+    require(civsim_engine_civilization_count() == 2, "the restarted engine did not load both saved Civilizations");
+    require_ok(civsim_engine_save(), "civsim_engine_save");
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
+    Host after_loading;
+    after_loading.fake_land_trees_by_cell = fake_land_trees_by_cell;
+    request_calendar(after_loading);
+    for (int32_t step = 0; step < steps_compared_after_loading; ++step) {
+        CivilizationReport loaded = after_loading.observe_after_step_while_paused(civilization_id);
+        const CivilizationReport& saved = reports_after_saving[static_cast<size_t>(step)];
+        if (std::memcmp(&loaded.civilization, &saved.civilization, sizeof(saved.civilization)) != 0
+                || !same_messages(loaded.goods_stocks, saved.goods_stocks)
+                || !same_messages(loaded.citizens, saved.citizens) || !same_messages(loaded.plots, saved.plots)) {
+            std::printf("before saving:\n");
+            saved.print_citizens();
+            std::printf("after loading:\n");
+            loaded.print_citizens();
+            fail("on step " + std::to_string(step) + " after loading the Civilization differs from the saved run");
+        }
+    }
+    require(after_loading.calendar_day == day_after_saving, "the calendar did not carry on from the saved day");
+    std::printf("the restarted engine matched the saved run for %d steps from day %lld\n",
+        steps_compared_after_loading, static_cast<long long>(day_after_saving));
+    require(after_loading.observe_after_step_while_paused(late_civilization_id).civilization.land_trees
+            == late_settlement_trees,
+        "the Civilization saved before its Land was answered did not ask for its Land again");
+
+    for (int64_t step = 0;; ++step) {
+        require(step < STEPS_A_PAUSED_TEST_WAITS, "the house was not finished after loading within the steps waited");
+        const civsim_plot_message plot = after_loading.observe_after_step_while_paused(civilization_id).plots.at(0);
+        if (plot.labour_done == plot.labour_required) {
+            std::printf("house finished after loading: wood %d of %d, labour %d of %d\n", plot.wood_delivered,
+                plot.wood_required, plot.labour_done, plot.labour_required);
+            break;
+        }
+    }
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
 const std::map<std::string, void (*)()> TESTS{
     {"calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency",
         calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency},
@@ -984,6 +1094,8 @@ const std::map<std::string, void (*)()> TESTS{
         plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_out_a_later_order},
     {"watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots",
         watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots},
+    {"saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_house",
+        saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_house},
 };
 
 }

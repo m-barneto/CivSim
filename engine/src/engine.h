@@ -9,7 +9,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -32,6 +34,7 @@ public:
     void resume();
     void step_while_paused(int64_t step_count);
     void set_step_length(std::chrono::nanoseconds new_step_length);
+    void save();
     int32_t civilization_count() const;
 
 private:
@@ -44,6 +47,7 @@ private:
     std::chrono::nanoseconds step_length;
     const int64_t steps_per_day;
     const std::chrono::nanoseconds artificial_step_delay;
+    const std::optional<std::filesystem::path> save_file;
 
     int64_t steps_taken = 0;
     Simulation simulation;
