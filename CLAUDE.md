@@ -11,3 +11,7 @@ Default five labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+
+### Architecture
+
+How the engine and the mod tie together, the engine's step order, and the recipe for adding a system: `docs/architecture.md`. Update it in the same change that makes it wrong.
