@@ -49,7 +49,7 @@ public final class TwoRivalsScenario {
     }
 
     private static void foundRivalsAndPlaceCamera(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!CivSim.civilizations().all().isEmpty()) {
+        if (CivSim.civilizations().anyFoundedOrOrdered()) {
             return;
         }
         ServerPlayer player = (ServerPlayer) event.getEntity();

@@ -62,8 +62,8 @@ int32_t civsim_set_job_citizens_message_size(void) {
     return static_cast<int32_t>(sizeof(civsim_set_job_citizens_message));
 }
 
-int32_t civsim_place_house_plot_message_size(void) {
-    return static_cast<int32_t>(sizeof(civsim_place_house_plot_message));
+int32_t civsim_place_plot_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_place_plot_message));
 }
 
 int32_t civsim_civilization_request_message_size(void) {
@@ -104,6 +104,10 @@ int32_t civsim_civilization_watched_message_size(void) {
 
 int32_t civsim_harvested_land_cell_message_size(void) {
     return static_cast<int32_t>(sizeof(civsim_harvested_land_cell_message));
+}
+
+int32_t civsim_ruler_told_message_size(void) {
+    return static_cast<int32_t>(sizeof(civsim_ruler_told_message));
 }
 
 int32_t civsim_engine_civilization_count(void) {

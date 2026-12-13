@@ -49,4 +49,11 @@ public final class SavedRecords<K, R> extends SavedData {
         recordsByKey.put(keyOf.apply(record), record);
         setDirty();
     }
+
+    public void remove(K key) {
+        if (recordsByKey.remove(key) == null) {
+            throw new IllegalStateException("No saved record has the key " + key);
+        }
+        setDirty();
+    }
 }

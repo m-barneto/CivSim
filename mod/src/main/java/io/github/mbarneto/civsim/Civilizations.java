@@ -35,6 +35,12 @@ public final class Civilizations {
         }
     }
 
+    private record PendingFounding(int orderNumber, int settlementX, int settlementZ, Ruler ruler) {
+        boolean isAt(int x, int z) {
+            return settlementX == x && settlementZ == z;
+        }
+    }
+
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Codec<Ruler> RULER_CODEC = UUIDUtil.CODEC.optionalFieldOf("player_id").codec().xmap(
             playerId -> playerId.<Ruler>map(PlayerRuler::new).orElseGet(AiRuler::new),
@@ -50,10 +56,19 @@ public final class Civilizations {
             .apply(fields, Civilization::new));
     private static final SavedDataType<SavedRecords<Integer, Civilization>> SAVED_CIVILIZATIONS =
             SavedRecords.type("civilizations", CIVILIZATION_CODEC, Civilization::id);
+    private static final Codec<PendingFounding> PENDING_FOUNDING_CODEC = RecordCodecBuilder.create(fields -> fields.group(
+            Codec.INT.fieldOf("order_number").forGetter(PendingFounding::orderNumber),
+            Codec.INT.fieldOf("settlement_x").forGetter(PendingFounding::settlementX),
+            Codec.INT.fieldOf("settlement_z").forGetter(PendingFounding::settlementZ),
+            RULER_CODEC.fieldOf("ruler").forGetter(PendingFounding::ruler))
+            .apply(fields, PendingFounding::new));
+    private static final SavedDataType<SavedRecords<Integer, PendingFounding>> SAVED_PENDING_FOUNDINGS =
+            SavedRecords.type("pending_foundings", PENDING_FOUNDING_CODEC, PendingFounding::orderNumber);
 
     private final EngineExchange exchange;
     private final Queue<Consumer<CivilizationReport>> awaitedReports = new ArrayDeque<>();
     private SavedRecords<Integer, Civilization> restoredCivilizationsById;
+    private SavedRecords<Integer, PendingFounding> restoredPendingFoundingsByOrderNumber;
     private ReportInProgress reportInProgress;
 
     public Civilizations(EngineExchange exchange) {
@@ -65,28 +80,11 @@ public final class Civilizations {
     }
 
     public void found(int settlementX, int settlementZ, Ruler ruler, Consumer<Civilization> whenFounded) {
-        MemorySegment order = exchange.queue(Engine.MESSAGE_FOUND_CIVILIZATION,
-                Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT);
-        Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "x", settlementX);
-        Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "z", settlementZ);
-        Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "ruler", switch (ruler) {
-            case PlayerRuler playerRuler -> Engine.RULER_PLAYER;
-            case AiRuler aiRuler -> Engine.RULER_AI;
-        });
-        awaitedReports.add(report -> {
-            if (report.settlementX() != settlementX || report.settlementZ() != settlementZ
-                    || civilizationsById().contains(report.civilizationId())) {
-                throw new IllegalStateException("Expected the engine to report a new Civilization with its Settlement"
-                        + " at (" + settlementX + ", " + settlementZ + "), but it reported Civilization "
-                        + report.civilizationId() + " at (" + report.settlementX() + ", " + report.settlementZ()
-                        + ")");
-            }
-            Civilization civilization = new Civilization(report.civilizationId(), settlementX, settlementZ, ruler);
-            civilizationsById().put(civilization);
-            LOGGER.info("Civilization {} founded with its Settlement at ({}, {}), led by {}", civilization.id(),
-                    settlementX, settlementZ, ruler);
-            whenFounded.accept(civilization);
-        });
+        int orderNumber = pendingFoundingsByOrderNumber().all().stream().mapToInt(PendingFounding::orderNumber)
+                .max().orElse(-1) + 1;
+        PendingFounding founding = new PendingFounding(orderNumber, settlementX, settlementZ, ruler);
+        pendingFoundingsByOrderNumber().put(founding);
+        orderFounding(founding, whenFounded);
     }
 
     public Optional<Civilization> byId(int civilizationId) {
@@ -97,35 +95,117 @@ public final class Civilizations {
         return civilizationsById().all().stream().sorted(Comparator.comparingInt(Civilization::id)).toList();
     }
 
+    public boolean anyFoundedOrOrdered() {
+        return !civilizationsById().all().isEmpty() || !pendingFoundingsByOrderNumber().all().isEmpty();
+    }
+
     public void restore(MinecraftServer server, int civilizationCountLoadedByEngine) {
         SavedRecords<Integer, Civilization> saved = SavedRecords.ofOverworld(server, SAVED_CIVILIZATIONS);
         List<Integer> savedIds = saved.all().stream().map(Civilization::id).sorted().toList();
-        List<Integer> idsLoadedByEngine = IntStream.range(0, civilizationCountLoadedByEngine).boxed().toList();
-        if (!savedIds.equals(idsLoadedByEngine)) {
+        if (!savedIds.equals(IntStream.range(0, savedIds.size()).boxed().toList())
+                || savedIds.size() > civilizationCountLoadedByEngine) {
             throw new IllegalStateException("This world saved the Rulers of Civilizations " + savedIds
-                    + ", but the CivSim engine loaded Civilizations " + idsLoadedByEngine);
+                    + ", but the CivSim engine loaded Civilizations "
+                    + IntStream.range(0, civilizationCountLoadedByEngine).boxed().toList());
         }
         restoredCivilizationsById = saved;
-        LOGGER.info("Restored {} Civilizations with this world: {}", savedIds.size(), all());
+        restoredPendingFoundingsByOrderNumber = SavedRecords.ofOverworld(server, SAVED_PENDING_FOUNDINGS);
+        List<PendingFounding> foundingsOrderedBeforeRestart = new ArrayList<>(pendingFoundingsByOrderNumber().all()
+                .stream().sorted(Comparator.comparingInt(PendingFounding::orderNumber)).toList());
+        LOGGER.info("Restored {} Civilizations with this world: {}; {} foundings were still in flight when it was"
+                + " saved", savedIds.size(), all(), foundingsOrderedBeforeRestart.size());
+        int lastCivilizationIdLoadedByEngine = civilizationCountLoadedByEngine - 1;
+        if (savedIds.size() == civilizationCountLoadedByEngine) {
+            orderFoundingsAgain(foundingsOrderedBeforeRestart);
+            return;
+        }
+        for (int unknownId = savedIds.size(); unknownId < civilizationCountLoadedByEngine; unknownId++) {
+            requestReport(unknownId, report -> {
+                adoptFoundedBeforeRestart(report, foundingsOrderedBeforeRestart);
+                if (report.civilizationId() == lastCivilizationIdLoadedByEngine) {
+                    orderFoundingsAgain(foundingsOrderedBeforeRestart);
+                }
+            });
+        }
     }
 
     public void requestReport(Civilization civilization, Consumer<CivilizationReport> whenReported) {
-        MemorySegment request = exchange.queue(Engine.MESSAGE_CIVILIZATION_REQUEST,
-                Engine.CIVILIZATION_REQUEST_MESSAGE_LAYOUT);
-        Engine.setInt(request, Engine.CIVILIZATION_REQUEST_MESSAGE_LAYOUT, "civilization_id", civilization.id());
-        awaitedReports.add(report -> {
-            if (report.civilizationId() != civilization.id()) {
-                throw new IllegalStateException("Expected the engine to report Civilization " + civilization.id()
-                        + ", but it reported Civilization " + report.civilizationId());
-            }
-            whenReported.accept(report);
-        });
+        requestReport(civilization.id(), whenReported);
     }
 
     public void onServerStopped(ServerStoppedEvent event) {
         restoredCivilizationsById = null;
+        restoredPendingFoundingsByOrderNumber = null;
         awaitedReports.clear();
         reportInProgress = null;
+    }
+
+    private void orderFounding(PendingFounding founding, Consumer<Civilization> whenFounded) {
+        MemorySegment order = exchange.queue(Engine.MESSAGE_FOUND_CIVILIZATION,
+                Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT);
+        Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "x", founding.settlementX());
+        Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "z", founding.settlementZ());
+        Engine.setInt(order, Engine.FOUND_CIVILIZATION_MESSAGE_LAYOUT, "ruler", switch (founding.ruler()) {
+            case PlayerRuler playerRuler -> Engine.RULER_PLAYER;
+            case AiRuler aiRuler -> Engine.RULER_AI;
+        });
+        awaitedReports.add(report -> {
+            if (!founding.isAt(report.settlementX(), report.settlementZ())
+                    || civilizationsById().contains(report.civilizationId())) {
+                throw new IllegalStateException("Expected the engine to report a new Civilization with its Settlement"
+                        + " at (" + founding.settlementX() + ", " + founding.settlementZ() + "), but it reported"
+                        + " Civilization " + report.civilizationId() + " at (" + report.settlementX() + ", "
+                        + report.settlementZ() + ")");
+            }
+            Civilization civilization = saveFounded(report.civilizationId(), founding);
+            LOGGER.info("Civilization {} founded with its Settlement at ({}, {}), led by {}", civilization.id(),
+                    civilization.settlementX(), civilization.settlementZ(), civilization.ruler());
+            whenFounded.accept(civilization);
+        });
+    }
+
+    private void adoptFoundedBeforeRestart(CivilizationReport report, List<PendingFounding> foundingsOrderedBeforeRestart) {
+        PendingFounding founding = foundingsOrderedBeforeRestart.stream()
+                .filter(ordered -> ordered.isAt(report.settlementX(), report.settlementZ()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("The CivSim engine loaded Civilization "
+                        + report.civilizationId() + " with its Settlement at (" + report.settlementX() + ", "
+                        + report.settlementZ() + "), but this world saved neither its Ruler nor a founding ordered"
+                        + " there"));
+        foundingsOrderedBeforeRestart.remove(founding);
+        Civilization civilization = saveFounded(report.civilizationId(), founding);
+        LOGGER.info("Civilization {} with its Settlement at ({}, {}), led by {}, adopted: the engine founded it"
+                        + " before this world was saved, but the world saved only its founding order",
+                civilization.id(), civilization.settlementX(), civilization.settlementZ(), civilization.ruler());
+    }
+
+    private void orderFoundingsAgain(List<PendingFounding> foundingsNeverReachingTheEngine) {
+        for (PendingFounding founding : foundingsNeverReachingTheEngine) {
+            LOGGER.info("Founding at ({}, {}), led by {}, ordered again: it never reached the engine before this"
+                    + " world was saved", founding.settlementX(), founding.settlementZ(), founding.ruler());
+            orderFounding(founding, civilization -> {});
+        }
+    }
+
+    private Civilization saveFounded(int civilizationId, PendingFounding founding) {
+        Civilization civilization = new Civilization(civilizationId, founding.settlementX(), founding.settlementZ(),
+                founding.ruler());
+        civilizationsById().put(civilization);
+        pendingFoundingsByOrderNumber().remove(founding.orderNumber());
+        return civilization;
+    }
+
+    private void requestReport(int civilizationId, Consumer<CivilizationReport> whenReported) {
+        MemorySegment request = exchange.queue(Engine.MESSAGE_CIVILIZATION_REQUEST,
+                Engine.CIVILIZATION_REQUEST_MESSAGE_LAYOUT);
+        Engine.setInt(request, Engine.CIVILIZATION_REQUEST_MESSAGE_LAYOUT, "civilization_id", civilizationId);
+        awaitedReports.add(report -> {
+            if (report.civilizationId() != civilizationId) {
+                throw new IllegalStateException("Expected the engine to report Civilization " + civilizationId
+                        + ", but it reported Civilization " + report.civilizationId());
+            }
+            whenReported.accept(report);
+        });
     }
 
     private SavedRecords<Integer, Civilization> civilizationsById() {
@@ -133,6 +213,13 @@ public final class Civilizations {
             throw new IllegalStateException("No Civilizations are restored: no server is running");
         }
         return restoredCivilizationsById;
+    }
+
+    private SavedRecords<Integer, PendingFounding> pendingFoundingsByOrderNumber() {
+        if (restoredPendingFoundingsByOrderNumber == null) {
+            throw new IllegalStateException("No pending foundings are restored: no server is running");
+        }
+        return restoredPendingFoundingsByOrderNumber;
     }
 
     private void startReport(MinecraftServer server, MemorySegment civilization) {
@@ -159,7 +246,8 @@ public final class Civilizations {
         reportInProgressFor(Engine.getInt(goodsStock, layout, "civilization_id")).goodsStocks()
                 .add(new CivilizationReport.GoodsStock(
                         Engine.getInt(goodsStock, layout, "goods_id"),
-                        Engine.getInt(goodsStock, layout, "amount")));
+                        Engine.getInt(goodsStock, layout, "amount"),
+                        Engine.getInt(goodsStock, layout, "held_by")));
         deliverReportOnceComplete();
     }
 
@@ -172,7 +260,8 @@ public final class Civilizations {
                         Engine.getDouble(citizen, layout, "z"),
                         Engine.getInt(citizen, layout, "job"),
                         Engine.getInt(citizen, layout, "task"),
-                        Engine.getInt(citizen, layout, "carried_wood")));
+                        Engine.getInt(citizen, layout, "carried_goods_id"),
+                        Engine.getInt(citizen, layout, "carried_amount")));
         deliverReportOnceComplete();
     }
 
@@ -181,6 +270,7 @@ public final class Civilizations {
         reportInProgressFor(Engine.getInt(plot, layout, "civilization_id")).plots()
                 .add(new CivilizationReport.Plot(
                         Engine.getInt(plot, layout, "plot_id"),
+                        Engine.getInt(plot, layout, "kind"),
                         Engine.getInt(plot, layout, "x"),
                         Engine.getInt(plot, layout, "z"),
                         Engine.getInt(plot, layout, "wood_delivered"),
@@ -189,7 +279,8 @@ public final class Civilizations {
                         Engine.getInt(plot, layout, "labour_required"),
                         Engine.getInt(plot, layout, "stall_reason"),
                         Engine.getInt(plot, layout, "clearing_labour_done"),
-                        Engine.getInt(plot, layout, "clearing_labour_required")));
+                        Engine.getInt(plot, layout, "clearing_labour_required"),
+                        Engine.getInt(plot, layout, "stock_capacity")));
         deliverReportOnceComplete();
     }
 

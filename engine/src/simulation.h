@@ -34,9 +34,11 @@ struct Citizen {
     Position position;
     int32_t job = CIVSIM_JOB_WORKER;
     int32_t task = CIVSIM_TASK_IDLE;
-    int32_t carried_wood = 0;
+    int32_t carried_goods_id = CIVSIM_GOODS_NONE;
+    int32_t carried_amount = 0;
     Position destination{};
     int32_t plot_id = 0;
+    int32_t holder = CIVSIM_GOODS_HELD_BY_CARAVAN;
     int32_t felling_steps_done = 0;
     int32_t steps_left_to_walk = 0;
 };
@@ -48,16 +50,18 @@ struct Plot {
     int32_t clearing_labour_done = 0;
     int32_t wood_delivered = 0;
     int32_t labour_done = 0;
+    std::vector<int32_t> stock_by_goods_id;
 };
 
 struct Civilization {
     int32_t settlement_x;
     int32_t settlement_z;
-    std::vector<int32_t> stock_by_goods_id;
+    std::vector<int32_t> caravan_goods_by_goods_id;
     std::vector<Citizen> citizens;
     std::vector<Plot> plots;
     bool is_watched = false;
     bool is_led_by_ai_ruler = false;
+    bool ruler_is_told_nowhere_to_store = false;
 };
 
 struct ArrivingWatchers {
@@ -85,7 +89,7 @@ private:
     void found_civilization(const civsim_found_civilization_message& order, MessageBatch& outbound);
     void remember_untouched_land_cell(const civsim_land_cell_message& answer);
     void set_job_citizens(const civsim_set_job_citizens_message& order, MessageBatch& outbound);
-    void place_house_plot(const civsim_place_house_plot_message& order, MessageBatch& outbound);
+    void place_plot(const civsim_place_plot_message& order, MessageBatch& outbound);
     void report_civilization(int32_t civilization_id, MessageBatch& outbound);
     void expect_watchers(const civsim_watchers_message& announcement);
     void add_arriving_watcher(const civsim_watcher_message& watcher);
@@ -93,6 +97,7 @@ private:
     void notice_whether_watched(int32_t civilization_id, MessageBatch& outbound);
     void report_watched_civilization(int32_t civilization_id, MessageBatch& outbound) const;
     void let_ai_ruler_give_orders(int32_t civilization_id, MessageBatch& outbound);
+    void tell_ruler_once_there_is_nowhere_to_store(int32_t civilization_id, MessageBatch& outbound);
     void request_land_missing_from_surveys(MessageBatch& outbound) const;
 
     bool is_founded(int32_t civilization_id) const;

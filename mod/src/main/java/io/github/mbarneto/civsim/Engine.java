@@ -20,7 +20,7 @@ public final class Engine {
     public static final int MESSAGE_LAND_REQUEST = 4;
     public static final int MESSAGE_LAND_CELL = 5;
     public static final int MESSAGE_SET_JOB_CITIZENS = 6;
-    public static final int MESSAGE_PLACE_HOUSE_PLOT = 7;
+    public static final int MESSAGE_PLACE_PLOT = 7;
     public static final int MESSAGE_CIVILIZATION_REQUEST = 8;
     public static final int MESSAGE_CIVILIZATION = 9;
     public static final int MESSAGE_GOODS_STOCK = 10;
@@ -33,6 +33,7 @@ public final class Engine {
     public static final int MESSAGE_WATCHED_CITIZEN = 17;
     public static final int MESSAGE_WATCHED_PLOT = 18;
     public static final int MESSAGE_HARVESTED_LAND_CELL = 19;
+    public static final int MESSAGE_RULER_TOLD = 20;
 
     public static final int LAND_CELL_SIZE = 16;
 
@@ -45,16 +46,20 @@ public final class Engine {
     public static final int TASK_IDLE = 0;
     public static final int TASK_WALKING_TO_TREES = 1;
     public static final int TASK_FELLING_TREE = 2;
-    public static final int TASK_CARRYING_WOOD_TO_STOCK = 3;
-    public static final int TASK_WALKING_TO_STOCK = 4;
+    public static final int TASK_CARRYING_WOOD_TO_STOCKPILE = 3;
+    public static final int TASK_WALKING_TO_FETCH_WOOD = 4;
     public static final int TASK_CARRYING_WOOD_TO_PLOT = 5;
     public static final int TASK_WALKING_TO_PLOT = 6;
     public static final int TASK_BUILDING = 7;
     public static final int TASK_WALKING_TO_CLEAR_PLOT = 8;
     public static final int TASK_CLEARING_PLOT = 9;
+    public static final int TASK_WALKING_TO_CARAVAN = 10;
+    public static final int TASK_HAULING_TO_STOCKPILE = 11;
 
     public static final int STALL_NONE = 0;
     public static final int STALL_LAND_HAS_TOO_FEW_TREES = 1;
+
+    public static final int TOLD_NOWHERE_TO_STORE = 1;
 
     public static final int REFUSAL_UNKNOWN_CIVILIZATION = 1;
     public static final int REFUSAL_UNKNOWN_JOB = 2;
@@ -62,8 +67,13 @@ public final class Engine {
     public static final int REFUSAL_PLOT_OVERLAPS_PLOT = 4;
     public static final int REFUSAL_PLOT_OUTSIDE_TERRITORY = 5;
     public static final int REFUSAL_PLOT_IN_RIVAL_TERRITORY = 6;
+    public static final int REFUSAL_UNKNOWN_PLOT_KIND = 7;
 
     public static final int PLOT_KIND_HOUSE = 1;
+    public static final int PLOT_KIND_STOCKPILE = 2;
+
+    public static final int GOODS_NONE = -1;
+    public static final int GOODS_HELD_BY_CARAVAN = -1;
 
     public static final StructLayout MESSAGE_HEADER_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("kind"),
@@ -92,11 +102,11 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("job"),
             ValueLayout.JAVA_INT.withName("citizen_count"),
             ValueLayout.JAVA_INT.withName("padding"));
-    public static final StructLayout PLACE_HOUSE_PLOT_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+    public static final StructLayout PLACE_PLOT_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("civilization_id"),
             ValueLayout.JAVA_INT.withName("x"),
             ValueLayout.JAVA_INT.withName("z"),
-            ValueLayout.JAVA_INT.withName("padding"));
+            ValueLayout.JAVA_INT.withName("kind"));
     public static final StructLayout CIVILIZATION_REQUEST_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("civilization_id"),
             ValueLayout.JAVA_INT.withName("padding"));
@@ -113,7 +123,7 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("civilization_id"),
             ValueLayout.JAVA_INT.withName("goods_id"),
             ValueLayout.JAVA_INT.withName("amount"),
-            ValueLayout.JAVA_INT.withName("padding"));
+            ValueLayout.JAVA_INT.withName("held_by"));
     public static final StructLayout CITIZEN_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("civilization_id"),
             ValueLayout.JAVA_INT.withName("citizen_id"),
@@ -121,8 +131,8 @@ public final class Engine {
             ValueLayout.JAVA_DOUBLE.withName("z"),
             ValueLayout.JAVA_INT.withName("job"),
             ValueLayout.JAVA_INT.withName("task"),
-            ValueLayout.JAVA_INT.withName("carried_wood"),
-            ValueLayout.JAVA_INT.withName("padding"));
+            ValueLayout.JAVA_INT.withName("carried_goods_id"),
+            ValueLayout.JAVA_INT.withName("carried_amount"));
     public static final StructLayout PLOT_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("civilization_id"),
             ValueLayout.JAVA_INT.withName("plot_id"),
@@ -135,7 +145,9 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("stall_reason"),
             ValueLayout.JAVA_INT.withName("kind"),
             ValueLayout.JAVA_INT.withName("clearing_labour_done"),
-            ValueLayout.JAVA_INT.withName("clearing_labour_required"));
+            ValueLayout.JAVA_INT.withName("clearing_labour_required"),
+            ValueLayout.JAVA_INT.withName("stock_capacity"),
+            ValueLayout.JAVA_INT.withName("padding"));
     public static final StructLayout ORDER_REFUSED_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("order_kind"),
             ValueLayout.JAVA_INT.withName("civilization_id"),
@@ -155,6 +167,9 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("cell_z"),
             ValueLayout.JAVA_INT.withName("trees_harvested"),
             ValueLayout.JAVA_INT.withName("padding"));
+    public static final StructLayout RULER_TOLD_MESSAGE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("civilization_id"),
+            ValueLayout.JAVA_INT.withName("reason"));
 
     private static final StructLayout CONFIG_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_LONG.withName("step_nanoseconds"),
@@ -163,7 +178,7 @@ public final class Engine {
             ValueLayout.ADDRESS.withName("data_directory_utf8"),
             ValueLayout.ADDRESS.withName("save_file_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 11;
+    private static final int EXPECTED_INTERFACE_VERSION = 12;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";
@@ -209,7 +224,7 @@ public final class Engine {
         requireSameSize(libraryPath, library, "civsim_land_request_message_size", LAND_REQUEST_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_land_cell_message_size", LAND_CELL_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_set_job_citizens_message_size", SET_JOB_CITIZENS_MESSAGE_LAYOUT);
-        requireSameSize(libraryPath, library, "civsim_place_house_plot_message_size", PLACE_HOUSE_PLOT_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_place_plot_message_size", PLACE_PLOT_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_civilization_request_message_size", CIVILIZATION_REQUEST_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_civilization_message_size", CIVILIZATION_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_goods_stock_message_size", GOODS_STOCK_MESSAGE_LAYOUT);
@@ -220,6 +235,7 @@ public final class Engine {
         requireSameSize(libraryPath, library, "civsim_watcher_message_size", WATCHER_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_civilization_watched_message_size", CIVILIZATION_WATCHED_MESSAGE_LAYOUT);
         requireSameSize(libraryPath, library, "civsim_harvested_land_cell_message_size", HARVESTED_LAND_CELL_MESSAGE_LAYOUT);
+        requireSameSize(libraryPath, library, "civsim_ruler_told_message_size", RULER_TOLD_MESSAGE_LAYOUT);
 
         return new Engine(library);
     }

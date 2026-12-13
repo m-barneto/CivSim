@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import org.slf4j.Logger;
 
-public final class Houses {
+public final class Plots {
     private record PlotKey(int civilizationId, int plotId) {}
 
     private record MaterializedPlot(int civilizationId, int plotId, int clearedGroundY, int clearedColumnCount,
@@ -39,10 +39,10 @@ public final class Houses {
     private static final SavedDataType<SavedRecords<PlotKey, MaterializedPlot>> MATERIALIZED_PLOTS =
             SavedRecords.type("materialized_plots", MaterializedPlot.CODEC, MaterializedPlot::key);
 
-    private Houses() {}
+    private Plots() {}
 
     public static void register(EngineExchange exchange) {
-        exchange.receive(Engine.MESSAGE_WATCHED_PLOT, Engine.PLOT_MESSAGE_LAYOUT, Houses::materializeProgress);
+        exchange.receive(Engine.MESSAGE_WATCHED_PLOT, Engine.PLOT_MESSAGE_LAYOUT, Plots::materializeProgress);
     }
 
     private static void materializeProgress(MinecraftServer server, MemorySegment plot) {
@@ -50,19 +50,23 @@ public final class Houses {
         PlotKey key = new PlotKey(Engine.getInt(plot, layout, "civilization_id"),
                 Engine.getInt(plot, layout, "plot_id"));
         int plotKind = Engine.getInt(plot, layout, "kind");
-        if (plotKind != Engine.PLOT_KIND_HOUSE) {
-            throw new IllegalStateException("CivSim engine reported Plot " + key.plotId() + " of Civilization "
-                    + key.civilizationId() + " of unknown kind " + plotKind);
-        }
+        PlotGround ground = switch (plotKind) {
+            case Engine.PLOT_KIND_HOUSE -> PlotGround.HOUSE;
+            case Engine.PLOT_KIND_STOCKPILE -> PlotGround.STOCKPILE;
+            default -> throw new IllegalStateException("CivSim engine reported Plot " + key.plotId()
+                    + " of Civilization " + key.civilizationId() + " of unknown kind " + plotKind);
+        };
         int plotX = Engine.getInt(plot, layout, "x");
         int plotZ = Engine.getInt(plot, layout, "z");
-        int clearedColumnCount = (int) ((long) PlotClearing.COLUMN_COUNT
+        int clearedColumnCount = (int) ((long) ground.columnCount()
                 * Engine.getInt(plot, layout, "clearing_labour_done")
                 / Engine.getInt(plot, layout, "clearing_labour_required"));
         List<HouseShape.HouseBlock> blocks = HouseShape.BLOCKS_IN_BUILDING_ORDER;
-        int builtBlockCount = (int) ((long) blocks.size() * Engine.getInt(plot, layout, "labour_done")
-                / Engine.getInt(plot, layout, "labour_required"));
-        if (builtBlockCount > 0 && clearedColumnCount < PlotClearing.COLUMN_COUNT) {
+        int builtBlockCount = plotKind == Engine.PLOT_KIND_HOUSE
+                ? (int) ((long) blocks.size() * Engine.getInt(plot, layout, "labour_done")
+                        / Engine.getInt(plot, layout, "labour_required"))
+                : 0;
+        if (builtBlockCount > 0 && clearedColumnCount < ground.columnCount()) {
             throw new IllegalStateException("CivSim engine reported building on Plot " + key.plotId()
                     + " of Civilization " + key.civilizationId() + " before it was Cleared");
         }
@@ -75,14 +79,14 @@ public final class Houses {
             return;
         }
         ServerLevel level = server.overworld();
-        if (!level.hasChunksAt(plotX + PlotClearing.WEST_EDGE - 1, plotZ + PlotClearing.NORTH_EDGE - 1,
-                plotX + PlotClearing.EAST_EDGE + 1, plotZ + PlotClearing.SOUTH_EDGE + 1)) {
+        if (!level.hasChunksAt(plotX + ground.westEdge() - 1, plotZ + ground.northEdge() - 1,
+                plotX + ground.eastEdge() + 1, plotZ + ground.southEdge() + 1)) {
             return;
         }
         int clearedGroundY = materialized.map(MaterializedPlot::clearedGroundY)
-                .orElseGet(() -> PlotClearing.groundYAtCentre(level, plotX, plotZ));
+                .orElseGet(() -> PlotClearing.groundYAtLevelColumn(level, ground, plotX, plotZ));
 
-        PlotClearing.clearColumns(level, plotX, plotZ, clearedGroundY, alreadyClearedColumnCount,
+        PlotClearing.clearColumns(level, ground, plotX, plotZ, clearedGroundY, alreadyClearedColumnCount,
                 clearedColumnCount);
         BlockPos doorstep = new BlockPos(plotX, clearedGroundY + 1, plotZ);
         for (HouseShape.HouseBlock block : blocks.subList(placedBlockCount, builtBlockCount)) {
@@ -92,10 +96,9 @@ public final class Houses {
                 clearedColumnCount, builtBlockCount));
 
         if (clearedColumnCount != alreadyClearedColumnCount
-                && (alreadyClearedColumnCount == 0 || clearedColumnCount == PlotClearing.COLUMN_COUNT)) {
+                && (alreadyClearedColumnCount == 0 || clearedColumnCount == ground.columnCount())) {
             LOGGER.info("Materialized Clearing of {} of {} columns of Plot {} of Civilization {}, levelled to Y {}",
-                    clearedColumnCount, PlotClearing.COLUMN_COUNT, key.plotId(), key.civilizationId(),
-                    clearedGroundY);
+                    clearedColumnCount, ground.columnCount(), key.plotId(), key.civilizationId(), clearedGroundY);
         }
         if (builtBlockCount != placedBlockCount && (placedBlockCount == 0 || builtBlockCount == blocks.size())) {
             LOGGER.info("Materialized {} of {} blocks of the house on Plot {} of Civilization {}, its doorstep at {}",

@@ -18,7 +18,7 @@ static_assert(sizeof(civsim_found_civilization_message) % PAYLOAD_ALIGNMENT == 0
 static_assert(sizeof(civsim_land_request_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_land_cell_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_set_job_citizens_message) % PAYLOAD_ALIGNMENT == 0);
-static_assert(sizeof(civsim_place_house_plot_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_place_plot_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_civilization_request_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_civilization_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_goods_stock_message) % PAYLOAD_ALIGNMENT == 0);
@@ -29,6 +29,7 @@ static_assert(sizeof(civsim_watchers_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_watcher_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_civilization_watched_message) % PAYLOAD_ALIGNMENT == 0);
 static_assert(sizeof(civsim_harvested_land_cell_message) % PAYLOAD_ALIGNMENT == 0);
+static_assert(sizeof(civsim_ruler_told_message) % PAYLOAD_ALIGNMENT == 0);
 
 int32_t expected_inbound_payload_size(int32_t kind) {
     switch (kind) {
@@ -40,8 +41,8 @@ int32_t expected_inbound_payload_size(int32_t kind) {
             return sizeof(civsim_land_cell_message);
         case CIVSIM_MESSAGE_SET_JOB_CITIZENS:
             return sizeof(civsim_set_job_citizens_message);
-        case CIVSIM_MESSAGE_PLACE_HOUSE_PLOT:
-            return sizeof(civsim_place_house_plot_message);
+        case CIVSIM_MESSAGE_PLACE_PLOT:
+            return sizeof(civsim_place_plot_message);
         case CIVSIM_MESSAGE_CIVILIZATION_REQUEST:
             return sizeof(civsim_civilization_request_message);
         case CIVSIM_MESSAGE_WATCHERS:

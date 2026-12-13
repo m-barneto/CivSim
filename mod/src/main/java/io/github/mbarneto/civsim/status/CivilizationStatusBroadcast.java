@@ -85,14 +85,11 @@ public final class CivilizationStatusBroadcast {
                 + ": " + citizenCountsByTask.entrySet().stream()
                         .map(tasks -> tasks.getValue() + " " + DebugCommands.taskName(tasks.getKey()))
                         .collect(Collectors.joining(", "))));
-        lines.add("  Goods: " + report.goodsStocks().stream()
-                .map(stock -> CivSim.goodsCatalogue().nameOf(stock.goodsId()) + " " + stock.amount())
-                .collect(Collectors.joining(", ")) + "   Land: " + report.landTrees() + " trees left");
+        List<CivilizationReport.GoodsStock> caravanGoods = report.caravanGoods();
+        lines.add("  Land: " + report.landTrees() + " trees left"
+                + (caravanGoods.isEmpty() ? "" : "   Caravan: " + DebugCommands.goodsList(caravanGoods)));
         for (CivilizationReport.Plot plot : report.plots()) {
-            lines.add("  Plot " + plot.plotId() + " (" + plot.x() + ", " + plot.z() + "): Cleared " + plot.clearingLabourDone() + "/"
-                    + plot.clearingLabourRequired() + ", wood " + plot.woodDelivered()
-                    + "/" + plot.woodRequired() + ", labour " + plot.labourDone() + "/" + plot.labourRequired() + ", "
-                    + DebugCommands.stallName(plot.stallReason()));
+            lines.add("  " + DebugCommands.plotDescription(report, plot));
         }
         return lines;
     }
