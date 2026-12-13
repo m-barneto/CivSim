@@ -159,7 +159,8 @@ public final class Civilizations {
         reportInProgressFor(Engine.getInt(goodsStock, layout, "civilization_id")).goodsStocks()
                 .add(new CivilizationReport.GoodsStock(
                         Engine.getInt(goodsStock, layout, "goods_id"),
-                        Engine.getInt(goodsStock, layout, "amount")));
+                        Engine.getInt(goodsStock, layout, "amount"),
+                        Engine.getInt(goodsStock, layout, "held_by")));
         deliverReportOnceComplete();
     }
 
@@ -172,7 +173,8 @@ public final class Civilizations {
                         Engine.getDouble(citizen, layout, "z"),
                         Engine.getInt(citizen, layout, "job"),
                         Engine.getInt(citizen, layout, "task"),
-                        Engine.getInt(citizen, layout, "carried_wood")));
+                        Engine.getInt(citizen, layout, "carried_goods_id"),
+                        Engine.getInt(citizen, layout, "carried_amount")));
         deliverReportOnceComplete();
     }
 
@@ -181,6 +183,7 @@ public final class Civilizations {
         reportInProgressFor(Engine.getInt(plot, layout, "civilization_id")).plots()
                 .add(new CivilizationReport.Plot(
                         Engine.getInt(plot, layout, "plot_id"),
+                        Engine.getInt(plot, layout, "kind"),
                         Engine.getInt(plot, layout, "x"),
                         Engine.getInt(plot, layout, "z"),
                         Engine.getInt(plot, layout, "wood_delivered"),
@@ -189,7 +192,8 @@ public final class Civilizations {
                         Engine.getInt(plot, layout, "labour_required"),
                         Engine.getInt(plot, layout, "stall_reason"),
                         Engine.getInt(plot, layout, "clearing_labour_done"),
-                        Engine.getInt(plot, layout, "clearing_labour_required")));
+                        Engine.getInt(plot, layout, "clearing_labour_required"),
+                        Engine.getInt(plot, layout, "stock_capacity")));
         deliverReportOnceComplete();
     }
 

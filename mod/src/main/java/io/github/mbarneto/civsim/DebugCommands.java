@@ -91,21 +91,50 @@ public final class DebugCommands {
         List<String> lines = new ArrayList<>();
         lines.add("Civilization " + report.civilizationId() + ": Settlement at (" + report.settlementX() + ", "
                 + report.settlementZ() + "), " + report.landTrees() + " trees left on its Land");
-        lines.add("Goods: " + report.goodsStocks().stream()
-                .map(stock -> CivSim.goodsCatalogue().nameOf(stock.goodsId()) + " " + stock.amount())
-                .collect(Collectors.joining(", ")));
+        List<CivilizationReport.GoodsStock> caravanGoods = report.caravanGoods();
+        lines.add("Caravan: " + (caravanGoods.isEmpty() ? "gone" : goodsList(caravanGoods)));
         for (CivilizationReport.Citizen citizen : report.citizens()) {
-            lines.add(String.format(Locale.ROOT, "Citizen %d at (%.1f, %.1f): Job %s, %s, carrying %d wood",
+            lines.add(String.format(Locale.ROOT, "Citizen %d at (%.1f, %.1f): Job %s, %s, %s",
                     citizen.citizenId(), citizen.x(), citizen.z(), jobName(citizen.job()), taskName(citizen.task()),
-                    citizen.carriedWood()));
+                    carriedGoods(citizen)));
         }
         for (CivilizationReport.Plot plot : report.plots()) {
-            lines.add(String.format(Locale.ROOT, "Plot %d at (%d, %d): Cleared %d/%d, wood %d/%d, labour %d/%d, %s",
-                    plot.plotId(), plot.x(), plot.z(), plot.clearingLabourDone(),
-                    plot.clearingLabourRequired(), plot.woodDelivered(), plot.woodRequired(), plot.labourDone(),
-                    plot.labourRequired(), stallName(plot.stallReason())));
+            lines.add(plotDescription(report, plot));
         }
         return lines;
+    }
+
+    public static String goodsList(List<CivilizationReport.GoodsStock> goodsStocks) {
+        return goodsStocks.stream()
+                .map(stock -> CivSim.goodsCatalogue().nameOf(stock.goodsId()) + " " + stock.amount())
+                .collect(Collectors.joining(", "));
+    }
+
+    public static String plotDescription(CivilizationReport report, CivilizationReport.Plot plot) {
+        String clearing = "Plot " + plot.plotId() + " " + plotKindName(plot.kind()) + " at (" + plot.x() + ", "
+                + plot.z() + "): Cleared " + plot.clearingLabourDone() + "/" + plot.clearingLabourRequired();
+        if (plot.isStockpile()) {
+            List<CivilizationReport.GoodsStock> stock = report.stockOf(plot);
+            int heldAmount = stock.stream().mapToInt(CivilizationReport.GoodsStock::amount).sum();
+            return clearing + ", Stock " + heldAmount + "/" + plot.stockCapacity() + ": " + goodsList(stock);
+        }
+        return clearing + ", wood " + plot.woodDelivered() + "/" + plot.woodRequired() + ", labour "
+                + plot.labourDone() + "/" + plot.labourRequired() + ", " + stallName(plot.stallReason());
+    }
+
+    private static String carriedGoods(CivilizationReport.Citizen citizen) {
+        if (!citizen.isCarrying()) {
+            return "carrying nothing";
+        }
+        return "carrying " + citizen.carriedAmount() + " " + CivSim.goodsCatalogue().nameOf(citizen.carriedGoodsId());
+    }
+
+    public static String plotKindName(int plotKind) {
+        return switch (plotKind) {
+            case Engine.PLOT_KIND_HOUSE -> "house";
+            case Engine.PLOT_KIND_STOCKPILE -> "Stockpile";
+            default -> throw new IllegalStateException("CivSim engine reported unknown Plot kind " + plotKind);
+        };
     }
 
     public static String jobName(int job) {
@@ -121,13 +150,15 @@ public final class DebugCommands {
             case Engine.TASK_IDLE -> "idle";
             case Engine.TASK_WALKING_TO_TREES -> "walking to trees";
             case Engine.TASK_FELLING_TREE -> "felling a tree";
-            case Engine.TASK_CARRYING_WOOD_TO_STOCK -> "carrying wood to the stock";
-            case Engine.TASK_WALKING_TO_STOCK -> "walking to the stock";
+            case Engine.TASK_CARRYING_WOOD_TO_STOCKPILE -> "carrying wood to a Stockpile";
+            case Engine.TASK_WALKING_TO_FETCH_WOOD -> "walking to fetch wood";
             case Engine.TASK_CARRYING_WOOD_TO_PLOT -> "carrying wood to a Plot";
             case Engine.TASK_WALKING_TO_PLOT -> "walking to a Plot";
             case Engine.TASK_BUILDING -> "building";
             case Engine.TASK_WALKING_TO_CLEAR_PLOT -> "walking to Clear a Plot";
             case Engine.TASK_CLEARING_PLOT -> "Clearing a Plot";
+            case Engine.TASK_WALKING_TO_CARAVAN -> "walking to the Caravan";
+            case Engine.TASK_HAULING_TO_STOCKPILE -> "hauling the Caravan's Goods to a Stockpile";
             default -> throw new IllegalStateException("CivSim engine reported unknown task " + task);
         };
     }

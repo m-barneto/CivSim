@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 11
+#define CIVSIM_ENGINE_INTERFACE_VERSION 12
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -24,7 +24,7 @@
 #define CIVSIM_MESSAGE_LAND_REQUEST 4
 #define CIVSIM_MESSAGE_LAND_CELL 5
 #define CIVSIM_MESSAGE_SET_JOB_CITIZENS 6
-#define CIVSIM_MESSAGE_PLACE_HOUSE_PLOT 7
+#define CIVSIM_MESSAGE_PLACE_PLOT 7
 #define CIVSIM_MESSAGE_CIVILIZATION_REQUEST 8
 #define CIVSIM_MESSAGE_CIVILIZATION 9
 #define CIVSIM_MESSAGE_GOODS_STOCK 10
@@ -37,6 +37,7 @@
 #define CIVSIM_MESSAGE_WATCHED_CITIZEN 17
 #define CIVSIM_MESSAGE_WATCHED_PLOT 18
 #define CIVSIM_MESSAGE_HARVESTED_LAND_CELL 19
+#define CIVSIM_MESSAGE_RULER_TOLD 20
 
 #define CIVSIM_LAND_CELL_SIZE 16
 
@@ -49,18 +50,26 @@
 #define CIVSIM_TASK_IDLE 0
 #define CIVSIM_TASK_WALKING_TO_TREES 1
 #define CIVSIM_TASK_FELLING_TREE 2
-#define CIVSIM_TASK_CARRYING_WOOD_TO_STOCK 3
-#define CIVSIM_TASK_WALKING_TO_STOCK 4
+#define CIVSIM_TASK_CARRYING_WOOD_TO_STOCKPILE 3
+#define CIVSIM_TASK_WALKING_TO_FETCH_WOOD 4
 #define CIVSIM_TASK_CARRYING_WOOD_TO_PLOT 5
 #define CIVSIM_TASK_WALKING_TO_PLOT 6
 #define CIVSIM_TASK_BUILDING 7
 #define CIVSIM_TASK_WALKING_TO_CLEAR_PLOT 8
 #define CIVSIM_TASK_CLEARING_PLOT 9
+#define CIVSIM_TASK_WALKING_TO_CARAVAN 10
+#define CIVSIM_TASK_HAULING_TO_STOCKPILE 11
 
 #define CIVSIM_PLOT_KIND_HOUSE 1
+#define CIVSIM_PLOT_KIND_STOCKPILE 2
+
+#define CIVSIM_GOODS_NONE (-1)
+#define CIVSIM_GOODS_HELD_BY_CARAVAN (-1)
 
 #define CIVSIM_STALL_NONE 0
 #define CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES 1
+
+#define CIVSIM_TOLD_NOWHERE_TO_STORE 1
 
 #define CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION 1
 #define CIVSIM_REFUSAL_UNKNOWN_JOB 2
@@ -68,6 +77,7 @@
 #define CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT 4
 #define CIVSIM_REFUSAL_PLOT_OUTSIDE_TERRITORY 5
 #define CIVSIM_REFUSAL_PLOT_IN_RIVAL_TERRITORY 6
+#define CIVSIM_REFUSAL_UNKNOWN_PLOT_KIND 7
 
 #ifdef __cplusplus
 extern "C" {
@@ -120,12 +130,12 @@ typedef struct civsim_set_job_citizens_message {
     int32_t padding;
 } civsim_set_job_citizens_message;
 
-typedef struct civsim_place_house_plot_message {
+typedef struct civsim_place_plot_message {
     int32_t civilization_id;
     int32_t x;
     int32_t z;
-    int32_t padding;
-} civsim_place_house_plot_message;
+    int32_t kind;
+} civsim_place_plot_message;
 
 typedef struct civsim_civilization_request_message {
     int32_t civilization_id;
@@ -147,7 +157,7 @@ typedef struct civsim_goods_stock_message {
     int32_t civilization_id;
     int32_t goods_id;
     int32_t amount;
-    int32_t padding;
+    int32_t held_by;
 } civsim_goods_stock_message;
 
 typedef struct civsim_citizen_message {
@@ -157,8 +167,8 @@ typedef struct civsim_citizen_message {
     double z;
     int32_t job;
     int32_t task;
-    int32_t carried_wood;
-    int32_t padding;
+    int32_t carried_goods_id;
+    int32_t carried_amount;
 } civsim_citizen_message;
 
 typedef struct civsim_plot_message {
@@ -174,6 +184,8 @@ typedef struct civsim_plot_message {
     int32_t kind;
     int32_t clearing_labour_done;
     int32_t clearing_labour_required;
+    int32_t stock_capacity;
+    int32_t padding;
 } civsim_plot_message;
 
 typedef struct civsim_order_refused_message {
@@ -205,6 +217,11 @@ typedef struct civsim_harvested_land_cell_message {
     int32_t padding;
 } civsim_harvested_land_cell_message;
 
+typedef struct civsim_ruler_told_message {
+    int32_t civilization_id;
+    int32_t reason;
+} civsim_ruler_told_message;
+
 CIVSIM_ENGINE_API int32_t civsim_engine_interface_version(void);
 CIVSIM_ENGINE_API int32_t civsim_engine_config_size(void);
 CIVSIM_ENGINE_API int32_t civsim_message_header_size(void);
@@ -213,7 +230,7 @@ CIVSIM_ENGINE_API int32_t civsim_found_civilization_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_land_request_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_land_cell_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_set_job_citizens_message_size(void);
-CIVSIM_ENGINE_API int32_t civsim_place_house_plot_message_size(void);
+CIVSIM_ENGINE_API int32_t civsim_place_plot_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_civilization_request_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_civilization_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_goods_stock_message_size(void);
@@ -224,6 +241,7 @@ CIVSIM_ENGINE_API int32_t civsim_watchers_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_watcher_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_civilization_watched_message_size(void);
 CIVSIM_ENGINE_API int32_t civsim_harvested_land_cell_message_size(void);
+CIVSIM_ENGINE_API int32_t civsim_ruler_told_message_size(void);
 
 CIVSIM_ENGINE_API int32_t civsim_engine_civilization_count(void);
 

@@ -10,13 +10,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 public final class PlotClearing {
-    static final int WEST_EDGE = HouseShape.WEST_EDGE;
-    static final int EAST_EDGE = HouseShape.EAST_EDGE;
-    static final int NORTH_EDGE = 0;
-    static final int SOUTH_EDGE = HouseShape.SOUTH_EDGE;
-    static final int COLUMN_COUNT = (EAST_EDGE - WEST_EDGE + 1) * (SOUTH_EDGE - NORTH_EDGE + 1);
-    private static final int CENTRE_EAST = 0;
-    private static final int CENTRE_SOUTH = 3;
     private static final int DEEPEST_FILL_BELOW_CLEARED_GROUND = 10;
 
     private static final Set<Block> GROWING_SOLID_BLOCKS = Set.of(Blocks.CACTUS, Blocks.BAMBOO,
@@ -25,16 +18,17 @@ public final class PlotClearing {
 
     private PlotClearing() {}
 
-    public static void clearPlot(ServerLevel level, int plotX, int plotZ) {
-        int clearedGroundY = groundYAtCentre(level, plotX, plotZ);
-        clearColumns(level, plotX, plotZ, clearedGroundY, 0, COLUMN_COUNT);
+    static void clearPlot(ServerLevel level, PlotGround ground, int plotX, int plotZ) {
+        int clearedGroundY = groundYAtLevelColumn(level, ground, plotX, plotZ);
+        clearColumns(level, ground, plotX, plotZ, clearedGroundY, 0, ground.columnCount());
     }
 
-    static int groundYAtCentre(ServerLevel level, int plotX, int plotZ) {
-        int centreX = plotX + CENTRE_EAST;
-        int centreZ = plotZ + CENTRE_SOUTH;
-        for (int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, centreX, centreZ) - 1; y >= level.getMinY(); y--) {
-            BlockState state = level.getBlockState(new BlockPos(centreX, y, centreZ));
+    static int groundYAtLevelColumn(ServerLevel level, PlotGround ground, int plotX, int plotZ) {
+        int levelColumnX = plotX + ground.levelColumnEast();
+        int levelColumnZ = plotZ + ground.levelColumnSouth();
+        for (int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, levelColumnX, levelColumnZ) - 1;
+                y >= level.getMinY(); y--) {
+            BlockState state = level.getBlockState(new BlockPos(levelColumnX, y, levelColumnZ));
             if (isGround(state) || state.is(Blocks.WATER)) {
                 return y;
             }
@@ -43,12 +37,11 @@ public final class PlotClearing {
                 + ") to level it to");
     }
 
-    static void clearColumns(ServerLevel level, int plotX, int plotZ, int clearedGroundY, int firstColumn,
-            int endColumn) {
-        int width = EAST_EDGE - WEST_EDGE + 1;
+    static void clearColumns(ServerLevel level, PlotGround ground, int plotX, int plotZ, int clearedGroundY,
+            int firstColumn, int endColumn) {
         for (int column = firstColumn; column < endColumn; column++) {
-            clearColumn(level, plotX + WEST_EDGE + column % width, plotZ + NORTH_EDGE + column / width,
-                    clearedGroundY);
+            clearColumn(level, plotX + ground.westEdge() + column % ground.width(),
+                    plotZ + ground.northEdge() + column / ground.width(), clearedGroundY);
         }
     }
 
