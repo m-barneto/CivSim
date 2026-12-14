@@ -13,7 +13,7 @@
   #define CIVSIM_ENGINE_API __attribute__((visibility("default")))
 #endif
 
-#define CIVSIM_ENGINE_INTERFACE_VERSION 12
+#define CIVSIM_ENGINE_INTERFACE_VERSION 13
 
 #define CIVSIM_ENGINE_OK 0
 #define CIVSIM_ENGINE_ERROR 1
@@ -46,6 +46,7 @@
 
 #define CIVSIM_JOB_WORKER 0
 #define CIVSIM_JOB_GATHER_WOOD 1
+#define CIVSIM_JOB_FARM 2
 
 #define CIVSIM_TASK_IDLE 0
 #define CIVSIM_TASK_WALKING_TO_TREES 1
@@ -59,9 +60,14 @@
 #define CIVSIM_TASK_CLEARING_PLOT 9
 #define CIVSIM_TASK_WALKING_TO_CARAVAN 10
 #define CIVSIM_TASK_HAULING_TO_STOCKPILE 11
+#define CIVSIM_TASK_WALKING_TO_SOW 12
+#define CIVSIM_TASK_SOWING 13
+#define CIVSIM_TASK_WALKING_TO_HARVEST 14
+#define CIVSIM_TASK_HARVESTING 15
 
 #define CIVSIM_PLOT_KIND_HOUSE 1
 #define CIVSIM_PLOT_KIND_STOCKPILE 2
+#define CIVSIM_PLOT_KIND_FARM 3
 
 #define CIVSIM_GOODS_NONE (-1)
 #define CIVSIM_GOODS_HELD_BY_CARAVAN (-1)
@@ -185,6 +191,12 @@ typedef struct civsim_plot_message {
     int32_t clearing_labour_done;
     int32_t clearing_labour_required;
     int32_t stock_capacity;
+    int32_t sowing_labour_done;
+    int32_t sowing_labour_required;
+    int32_t growing_steps_done;
+    int32_t growing_steps_required;
+    int32_t grain_harvested;
+    int32_t grain_per_harvest;
     int32_t padding;
 } civsim_plot_message;
 

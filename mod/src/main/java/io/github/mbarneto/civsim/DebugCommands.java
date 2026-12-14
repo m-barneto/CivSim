@@ -118,6 +118,11 @@ public final class DebugCommands {
             int heldAmount = stock.stream().mapToInt(CivilizationReport.GoodsStock::amount).sum();
             return clearing + ", Stock " + heldAmount + "/" + plot.stockCapacity() + ": " + goodsList(stock);
         }
+        if (plot.isFarm()) {
+            return clearing + ", sown " + plot.sowingLabourDone() + "/" + plot.sowingLabourRequired() + ", grown "
+                    + plot.growingStepsDone() + "/" + plot.growingStepsRequired() + ", harvested "
+                    + plot.grainHarvested() + "/" + plot.grainPerHarvest();
+        }
         return clearing + ", wood " + plot.woodDelivered() + "/" + plot.woodRequired() + ", labour "
                 + plot.labourDone() + "/" + plot.labourRequired() + ", " + stallName(plot.stallReason());
     }
@@ -133,6 +138,7 @@ public final class DebugCommands {
         return switch (plotKind) {
             case Engine.PLOT_KIND_HOUSE -> "house";
             case Engine.PLOT_KIND_STOCKPILE -> "Stockpile";
+            case Engine.PLOT_KIND_FARM -> "Farm";
             default -> throw new IllegalStateException("CivSim engine reported unknown Plot kind " + plotKind);
         };
     }
@@ -141,6 +147,7 @@ public final class DebugCommands {
         return switch (job) {
             case Engine.JOB_WORKER -> "worker";
             case Engine.JOB_GATHER_WOOD -> "gather wood";
+            case Engine.JOB_FARM -> "farm";
             default -> throw new IllegalStateException("CivSim engine reported unknown Job " + job);
         };
     }
@@ -158,7 +165,11 @@ public final class DebugCommands {
             case Engine.TASK_WALKING_TO_CLEAR_PLOT -> "walking to Clear a Plot";
             case Engine.TASK_CLEARING_PLOT -> "Clearing a Plot";
             case Engine.TASK_WALKING_TO_CARAVAN -> "walking to the Caravan";
-            case Engine.TASK_HAULING_TO_STOCKPILE -> "hauling the Caravan's Goods to a Stockpile";
+            case Engine.TASK_HAULING_TO_STOCKPILE -> "hauling Goods to a Stockpile";
+            case Engine.TASK_WALKING_TO_SOW -> "walking to sow a Farm";
+            case Engine.TASK_SOWING -> "sowing a Farm";
+            case Engine.TASK_WALKING_TO_HARVEST -> "walking to harvest a Farm";
+            case Engine.TASK_HARVESTING -> "harvesting a Farm";
             default -> throw new IllegalStateException("CivSim engine reported unknown task " + task);
         };
     }

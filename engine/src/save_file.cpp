@@ -8,7 +8,7 @@
 
 namespace {
 
-constexpr int64_t SAVE_FORMAT_VERSION = 2;
+constexpr int64_t SAVE_FORMAT_VERSION = 3;
 constexpr const char* SAVE_FORMAT_VERSION_FIELD = "civsim_save_format_version";
 
 std::filesystem::path unfinished_path_of(const std::filesystem::path& save_file) {

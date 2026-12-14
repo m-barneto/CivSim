@@ -1,6 +1,6 @@
 # CivSim architecture: engine ↔ Minecraft game
 
-Last checked against the code: 2026-12-13, commit `65ae803`.
+Last checked against the code: 2026-12-14, Farms (#32).
 
 ## Big picture
 
@@ -39,7 +39,7 @@ The engine never calls the mod and never sees Minecraft. The mod decides no rule
 
 The shared artefacts are the C header `engine/include/civsim_engine.h`, its hand-written mirror `Engine.java`, and the data files in `engine/data/` (`goods.txt`, `caravan.txt`) that the engine reads; the mod reads only the Goods names.
 
-One fact is duplicated with nothing checking it: Plot footprints. The engine's `bounds_of` constants and the mod's `PlotGround` (house 5 by 6, Stockpile 5 by 5) agree today only because both were typed the same.
+One fact is duplicated with nothing checking it: Plot footprints. The engine's `bounds_of` constants and the mod's `PlotGround` (house 5 by 6, Stockpile and Farm 5 by 5) agree today only because both were typed the same.
 
 ## Engine workflow: one step
 
@@ -53,9 +53,10 @@ Each step does this, in order (`Engine::step`, then `Simulation::advance` in `en
 4. For each Civilization, in id order:
     1. If a full set of watcher positions arrived, recompute whether it is Watched and emit `CIVILIZATION_WATCHED` on a change.
     2. If an AI Ruler leads it and it has no Plots, let the AI Ruler give its orders. They go through the same `set_job_citizens` and `place_plot` a player's orders use.
-    3. Advance every Citizen one step of its task state machine (`advance_citizen`); an idle Citizen picks its next task in `choose_task`.
-    4. Tell the Ruler once when wood gatherers have nowhere to store (`RULER_TOLD`).
-    5. If it is Watched and watcher positions arrived this step, emit its Citizens, Plots and harvested Land cells.
+    3. Grow every sown Farm one step (`grow_farms`); growing takes no labour.
+    4. Advance every Citizen one step of its task state machine (`advance_citizen`); an idle Citizen picks its next task in `choose_task`.
+    5. Tell the Ruler once when wood gatherers or farmers have nowhere to store (`RULER_TOLD`).
+    6. If it is Watched and watcher positions arrived this step, emit its Citizens, Plots and harvested Land cells.
 5. Append everything emitted to the outbound queue and count the step.
 
 Three rules hold the loop together:
@@ -70,14 +71,14 @@ The engine is a handful of source files in three layers: a C surface, a thread a
 
 | File | Layer | Responsibility |
 | --- | --- | --- |
-| `include/civsim_engine.h` | C surface | The whole contract: message kinds, payload structs, enum values, host functions, interface version (12) |
+| `include/civsim_engine.h` | C surface | The whole contract: message kinds, payload structs, enum values, host functions, interface version (13) |
 | `src/civsim_engine.cpp` | C surface | Holds the one running `Engine`, turns exceptions into an error code plus `civsim_engine_last_error`, exports one size function per struct |
 | `src/engine.cpp`, `engine.h` | Thread and mailbox | The tick thread, step timing, pause and speed, inbound validation, the two pending queues, save orchestration, the calendar |
 | `src/message_batch.h` | Thread and mailbox | `MessageBatch::append`: header plus payload bytes |
 | `src/simulation.cpp`, `simulation.h` | Rules | All state and all rules: `handle_inbound`, `advance`, `save_state`, `load_state` |
 | `src/data_files.cpp` | Rules | Reads `goods.txt` into the Goods catalogue and `caravan.txt` into the Caravan |
-| `src/save_file.cpp` | Rules | Line-per-field text writer and reader with a format version (2) |
-| `harness/harness.cpp` | Test | 21 named scenarios run by ctest, driving the DLL exactly as the mod does |
+| `src/save_file.cpp` | Rules | Line-per-field text writer and reader with a format version (3) |
+| `harness/harness.cpp` | Test | 25 named scenarios run by ctest, driving the DLL exactly as the mod does |
 
 ### State the Simulation holds
 
@@ -85,14 +86,14 @@ The engine is a handful of source files in three layers: a C surface, a thread a
 - `civilizations`: a vector; a Civilization's id is its index.
 - Per Civilization: Settlement position, the Caravan's remaining Goods, `citizens`, `plots`, whether it is Watched, whether an AI Ruler leads it.
 - Per Citizen: position, Job, task, what it carries, destination, the Plot it works on, the holder it fetches from or stores into.
-- Per Plot: kind (house or Stockpile), position, clearing labour, wood delivered, build labour, and for a Stockpile its Stock per Goods id.
+- Per Plot: kind (house, Stockpile or Farm), position, clearing labour, wood delivered, build labour, for a Stockpile its Stock per Goods id, and for a Farm its sowing labour, growing steps and grain harvested this cycle.
 - `watchers`: the last complete set of player positions.
 
 Ids are vector indexes everywhere: Civilization id, Citizen id, Plot id, Goods id. Nothing is ever removed, so ids stay stable.
 
 ### Where the rules live today
 
-Every rule constant (house wood 8, house labour 200 steps, Stockpile capacity 20, Territory radius 4 cells, Watched distance 192 blocks) is a `constexpr` at the top of `simulation.cpp`. Jobs, tasks and Plot kinds are integer `#define`s in the header, switched on in `advance_citizen`, `choose_task`, `bounds_of` and `plot_message_of`.
+Every rule constant (house wood 8, house labour 200 steps, Stockpile capacity 20, Farm growing 1,200 steps and 4 grain per harvest, Territory radius 4 cells, Watched distance 192 blocks) is a `constexpr` at the top of `simulation.cpp`. Jobs, tasks and Plot kinds are integer `#define`s in the header, switched on in `advance_citizen`, `choose_task`, `bounds_of` and `plot_message_of`.
 
 ## The seam: one exchange per server tick
 
@@ -135,7 +136,7 @@ Only the root package and four feature packages touch the exchange. Everything a
 | `CALENDAR_REQUEST` | `EngineExchange`, first in every batch | Ask for the current day |
 | `FOUND_CIVILIZATION` | `Civilizations.found`, called by the caravan item, `FoundRivalCommand`, `TwoRivalsScenario`, `DebugCommands` | Found a Civilization at a Start Site, led by a player or an AI Ruler |
 | `LAND_CELL` | `land/LandRequests` | One Land cell as world generation would make it |
-| `SET_JOB_CITIZENS` | `WoodGatherersCommand` | Order: how many Citizens work a Job |
+| `SET_JOB_CITIZENS` | `JobCommands` | Order: how many Citizens work a Job |
 | `PLACE_PLOT` | `PlotCommands` | Order: mark a house or Stockpile Plot |
 | `CIVILIZATION_REQUEST` | `Civilizations.requestReport` | Ask for one Civilization's full report |
 | `WATCHERS` then `WATCHER` × n | `watched/Watchers`, every tick | Where players are; also the pulse that pulls the Watched view |
@@ -177,7 +178,7 @@ Each side saves its own state to its own place, and the mod reconciles the two o
 ### Engine save
 
 - **When.** Whenever Minecraft saves the Overworld, `EngineExchange.saveWithTheOverworld` calls `engine.save()`. The save waits for the step in progress, writes `engine.txt.unfinished`, then renames it over the save file.
-- **Format.** One `name value` line per field, in a fixed order, starting with `civsim_save_format_version` (2). The reader checks every field name and a value range, and fails with file and line number.
+- **Format.** One `name value` line per field, in a fixed order, starting with `civsim_save_format_version` (3). The reader checks every field name and a value range, and fails with file and line number.
 - **Load.** `Engine`'s constructor loads the file if it exists, before the tick thread starts. A save written with a different Goods catalogue is refused.
 - **Not saved.** Watcher positions and whether a Civilization is Watched; both are rebuilt from the first tick's `WATCHERS`.
 
@@ -262,11 +263,11 @@ The boundary scales well; the rules layer and the hand-kept mirrors are where th
 | Batches are 64 KiB each way: outbound overflow waits for the next tick, inbound overflow throws | `EngineExchange`, `Engine::exchange` | Many players, or a burst of orders in one tick |
 | One engine per process | `running_engine` in `civsim_engine.cpp` | Running two worlds or parallel tests in one process |
 
-Glossary terms with no code yet: Need, Farm, Soldier, Research Path, Satellite, Fallen Civilization. Each will arrive as a new system through the recipe above.
+Glossary terms with no code yet: Need, Soldier, Research Path, Satellite, Fallen Civilization. Each will arrive as a new system through the recipe above.
 
 ## Keeping this document current
 
-This page describes the code at commit `65ae803`: interface version 12, save format version 2. Update it in the same change that makes it wrong.
+This page describes the code as of Farms (#32): interface version 13, save format version 3. Update it in the same change that makes it wrong.
 
 | When this changes | Update |
 | --- | --- |

@@ -14,6 +14,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import org.slf4j.Logger;
 
@@ -45,7 +49,7 @@ public final class Plots {
         exchange.receive(Engine.MESSAGE_WATCHED_PLOT, Engine.PLOT_MESSAGE_LAYOUT, Plots::materializeProgress);
     }
 
-    private static void materializeProgress(MinecraftServer server, MemorySegment plot) {
+    static void materializeProgress(MinecraftServer server, MemorySegment plot) {
         StructLayout layout = Engine.PLOT_MESSAGE_LAYOUT;
         PlotKey key = new PlotKey(Engine.getInt(plot, layout, "civilization_id"),
                 Engine.getInt(plot, layout, "plot_id"));
@@ -53,6 +57,7 @@ public final class Plots {
         PlotGround ground = switch (plotKind) {
             case Engine.PLOT_KIND_HOUSE -> PlotGround.HOUSE;
             case Engine.PLOT_KIND_STOCKPILE -> PlotGround.STOCKPILE;
+            case Engine.PLOT_KIND_FARM -> PlotGround.FARM;
             default -> throw new IllegalStateException("CivSim engine reported Plot " + key.plotId()
                     + " of Civilization " + key.civilizationId() + " of unknown kind " + plotKind);
         };
@@ -75,7 +80,10 @@ public final class Plots {
         Optional<MaterializedPlot> materialized = materializedPlots.get(key);
         int alreadyClearedColumnCount = materialized.map(MaterializedPlot::clearedColumnCount).orElse(0);
         int placedBlockCount = materialized.map(MaterializedPlot::placedBlockCount).orElse(0);
-        if (clearedColumnCount == alreadyClearedColumnCount && builtBlockCount == placedBlockCount) {
+        boolean clearingOrBuildingProgressed = clearedColumnCount != alreadyClearedColumnCount
+                || builtBlockCount != placedBlockCount;
+        boolean showsCrops = plotKind == Engine.PLOT_KIND_FARM && clearedColumnCount == ground.columnCount();
+        if (!clearingOrBuildingProgressed && !showsCrops) {
             return;
         }
         ServerLevel level = server.overworld();
@@ -86,14 +94,20 @@ public final class Plots {
         int clearedGroundY = materialized.map(MaterializedPlot::clearedGroundY)
                 .orElseGet(() -> PlotClearing.groundYAtLevelColumn(level, ground, plotX, plotZ));
 
-        PlotClearing.clearColumns(level, ground, plotX, plotZ, clearedGroundY, alreadyClearedColumnCount,
-                clearedColumnCount);
         BlockPos doorstep = new BlockPos(plotX, clearedGroundY + 1, plotZ);
-        for (HouseShape.HouseBlock block : blocks.subList(placedBlockCount, builtBlockCount)) {
-            level.setBlock(doorstep.offset(block.east(), block.up(), block.south()), block.state(), Block.UPDATE_ALL);
+        if (clearingOrBuildingProgressed) {
+            PlotClearing.clearColumns(level, ground, plotX, plotZ, clearedGroundY, alreadyClearedColumnCount,
+                    clearedColumnCount);
+            for (HouseShape.HouseBlock block : blocks.subList(placedBlockCount, builtBlockCount)) {
+                level.setBlock(doorstep.offset(block.east(), block.up(), block.south()), block.state(),
+                        Block.UPDATE_ALL);
+            }
+            materializedPlots.put(new MaterializedPlot(key.civilizationId(), key.plotId(), clearedGroundY,
+                    clearedColumnCount, builtBlockCount));
         }
-        materializedPlots.put(new MaterializedPlot(key.civilizationId(), key.plotId(), clearedGroundY,
-                clearedColumnCount, builtBlockCount));
+        if (showsCrops) {
+            showCrops(level, ground, plotX, plotZ, clearedGroundY, plot);
+        }
 
         if (clearedColumnCount != alreadyClearedColumnCount
                 && (alreadyClearedColumnCount == 0 || clearedColumnCount == ground.columnCount())) {
@@ -103,6 +117,33 @@ public final class Plots {
         if (builtBlockCount != placedBlockCount && (placedBlockCount == 0 || builtBlockCount == blocks.size())) {
             LOGGER.info("Materialized {} of {} blocks of the house on Plot {} of Civilization {}, its doorstep at {}",
                     builtBlockCount, blocks.size(), key.plotId(), key.civilizationId(), doorstep.toShortString());
+        }
+    }
+
+    private static void showCrops(ServerLevel level, PlotGround ground, int plotX, int plotZ, int groundY,
+            MemorySegment plot) {
+        StructLayout layout = Engine.PLOT_MESSAGE_LAYOUT;
+        int sownColumnCount = (int) ((long) ground.columnCount() * Engine.getInt(plot, layout, "sowing_labour_done")
+                / Engine.getInt(plot, layout, "sowing_labour_required"));
+        int harvestedColumnCount = (int) ((long) ground.columnCount() * Engine.getInt(plot, layout, "grain_harvested")
+                / Engine.getInt(plot, layout, "grain_per_harvest"));
+        int wheatAge = (int) ((long) CropBlock.MAX_AGE * Engine.getInt(plot, layout, "growing_steps_done")
+                / Engine.getInt(plot, layout, "growing_steps_required"));
+        BlockState tilledGround = Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE,
+                FarmlandBlock.MAX_MOISTURE);
+        BlockState wheat = Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, wheatAge);
+        for (int column = 0; column < ground.columnCount(); column++) {
+            BlockPos groundPosition = new BlockPos(plotX + ground.westEdge() + column % ground.width(), groundY,
+                    plotZ + ground.northEdge() + column / ground.width());
+            boolean hasCrop = column >= harvestedColumnCount && column < sownColumnCount;
+            setBlockUnlessAlready(level, groundPosition, tilledGround);
+            setBlockUnlessAlready(level, groundPosition.above(), hasCrop ? wheat : Blocks.AIR.defaultBlockState());
+        }
+    }
+
+    private static void setBlockUnlessAlready(ServerLevel level, BlockPos position, BlockState state) {
+        if (!level.getBlockState(position).equals(state)) {
+            level.setBlock(position, state, Block.UPDATE_ALL);
         }
     }
 }

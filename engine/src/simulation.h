@@ -39,7 +39,7 @@ struct Citizen {
     Position destination{};
     int32_t plot_id = 0;
     int32_t holder = CIVSIM_GOODS_HELD_BY_CARAVAN;
-    int32_t felling_steps_done = 0;
+    int32_t task_steps_done = 0;
     int32_t steps_left_to_walk = 0;
 };
 
@@ -51,6 +51,9 @@ struct Plot {
     int32_t wood_delivered = 0;
     int32_t labour_done = 0;
     std::vector<int32_t> stock_by_goods_id;
+    int32_t sowing_labour_done = 0;
+    int32_t growing_steps_done = 0;
+    int32_t grain_harvested = 0;
 };
 
 struct Civilization {
@@ -111,10 +114,12 @@ private:
 
     void advance_citizen(Civilization& civilization, Citizen& citizen);
     void choose_task(const Civilization& civilization, Citizen& citizen) const;
+    void choose_farming_task(const Civilization& civilization, Citizen& citizen) const;
 
     const GoodsCatalogue catalogue;
     const Caravan caravan;
     const int32_t wood_goods_id;
+    const int32_t grain_goods_id;
 
     std::map<LandCellCoordinates, LandCell> land;
     std::vector<Civilization> civilizations;

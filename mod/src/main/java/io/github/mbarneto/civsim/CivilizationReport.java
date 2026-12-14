@@ -24,10 +24,15 @@ public record CivilizationReport(
 
     public record Plot(int plotId, int kind, int x, int z, int woodDelivered, int woodRequired, int labourDone,
             int labourRequired, int stallReason, int clearingLabourDone, int clearingLabourRequired,
-            int stockCapacity) {
+            int stockCapacity, int sowingLabourDone, int sowingLabourRequired, int growingStepsDone,
+            int growingStepsRequired, int grainHarvested, int grainPerHarvest) {
 
         public boolean isStockpile() {
             return kind == Engine.PLOT_KIND_STOCKPILE;
+        }
+
+        public boolean isFarm() {
+            return kind == Engine.PLOT_KIND_FARM;
         }
     }
 

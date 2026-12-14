@@ -1393,6 +1393,196 @@ void goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
+const civsim_plot_message& first_plot_of_kind(const CivilizationReport& report, int32_t kind) {
+    auto plot = std::find_if(report.plots.begin(), report.plots.end(),
+        [kind](const civsim_plot_message& plot) { return plot.kind == kind; });
+    require(plot != report.plots.end(), "the Civilization has no Plot of kind " + std::to_string(kind));
+    return *plot;
+}
+
+int32_t citizens_with_job(const CivilizationReport& report, int32_t job) {
+    return static_cast<int32_t>(std::count_if(report.citizens.begin(), report.citizens.end(),
+        [job](const civsim_citizen_message& citizen) { return citizen.job == job; }));
+}
+
+int32_t found_civilization_with_a_cleared_stockpile_and_farm(Host& host, int32_t settlement_x, int32_t settlement_z) {
+    int32_t civilization_id = host.found_civilization_while_paused(settlement_x, settlement_z);
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{
+        civilization_id, settlement_x + 10, settlement_z - 10, CIVSIM_PLOT_KIND_STOCKPILE});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{
+        civilization_id, settlement_x + 10, settlement_z + 10, CIVSIM_PLOT_KIND_STOCKPILE});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{
+        civilization_id, settlement_x - 10, settlement_z, CIVSIM_PLOT_KIND_FARM});
+    for (int64_t step = 0;; ++step) {
+        require(step < STEPS_A_PAUSED_TEST_WAITS, "the Plots were not Cleared and the Caravan hauled in time");
+        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
+        bool plots_are_cleared = std::all_of(report.plots.begin(), report.plots.end(),
+            [](const civsim_plot_message& plot) { return is_cleared(plot); });
+        if (plots_are_cleared && report.caravan_is_gone() && report.carried(GRAIN_GOODS_ID) == 0
+                && report.carried(WOOD_GOODS_ID) == 0) {
+            return civilization_id;
+        }
+    }
+}
+
+void farmer_on_a_cleared_farm_stores_grain_cycle_after_cycle() {
+    constexpr int32_t cycles_awaited = 3;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
+    Host host;
+    int32_t civilization_id = found_civilization_with_a_cleared_stockpile_and_farm(host, 100, -40);
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_FARM, 1, 0});
+
+    int32_t cycles = 0;
+    int32_t last_grain_harvested = 0;
+    int32_t grain_per_harvest = 0;
+    for (int64_t step = 0; cycles < cycles_awaited; ++step) {
+        require(step < STEPS_A_PAUSED_TEST_WAITS, "the Farm did not finish its cycles within the steps waited");
+        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
+        const civsim_plot_message& farm = first_plot_of_kind(report, CIVSIM_PLOT_KIND_FARM);
+        grain_per_harvest = farm.grain_per_harvest;
+        if (farm.grain_harvested < last_grain_harvested) {
+            require(last_grain_harvested == farm.grain_per_harvest - 1 && farm.grain_harvested == 0
+                    && farm.sowing_labour_done == 0 && farm.growing_steps_done == 0,
+                "the Farm's harvest went backwards without starting a new cycle");
+            ++cycles;
+            std::printf("cycle %d finished on step %lld:\n", cycles, static_cast<long long>(step));
+            report.print_goods_stocks();
+        }
+        last_grain_harvested = farm.grain_harvested;
+        int32_t grain_everywhere = report.stockpiles_hold(GRAIN_GOODS_ID) + report.carried(GRAIN_GOODS_ID);
+        require(grain_everywhere == CARAVAN_GRAIN + cycles * farm.grain_per_harvest + farm.grain_harvested,
+            "on step " + std::to_string(step) + " there is " + std::to_string(grain_everywhere)
+                + " grain after " + std::to_string(cycles) + " cycles and " + std::to_string(farm.grain_harvested)
+                + " grain harvested this cycle");
+        require(farm.growing_steps_done == 0 || farm.sowing_labour_done == farm.sowing_labour_required,
+            "the Farm grew before it was sown");
+    }
+    CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
+    require(report.stockpiles_hold(GRAIN_GOODS_ID) + report.carried(GRAIN_GOODS_ID)
+            == CARAVAN_GRAIN + cycles_awaited * grain_per_harvest,
+        "the Stockpiles did not gain the grain of every cycle");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void unsown_farm_produces_nothing_and_a_farm_with_no_farmers_stays_as_it_is() {
+    constexpr int64_t steps_watched = 3000;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
+    Host host;
+    int32_t civilization_id = found_civilization_with_a_cleared_stockpile_and_farm(host, 100, -40);
+
+    CivilizationReport before = host.observe_after_step_while_paused(civilization_id);
+    const civsim_plot_message farm_before = first_plot_of_kind(before, CIVSIM_PLOT_KIND_FARM);
+    for (int64_t step = 0; step < steps_watched; ++step) {
+        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
+        const civsim_plot_message& farm = first_plot_of_kind(report, CIVSIM_PLOT_KIND_FARM);
+        require(std::memcmp(&farm, &farm_before, sizeof(farm)) == 0, "a Farm with no farmers changed");
+        require(farm.sowing_labour_done == 0 && farm.growing_steps_done == 0,
+            "an unsown Farm was sown or grew with no farmers");
+        require(report.stockpiles_hold(GRAIN_GOODS_ID) == CARAVAN_GRAIN, "an unsown Farm produced grain");
+    }
+    std::printf("after %lld steps with no farmers the Farm is unsown and the Stockpiles hold the Caravan's %d grain\n",
+        static_cast<long long>(steps_watched), CARAVAN_GRAIN);
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void watched_and_unwatched_farms_of_the_same_time_end_with_comparable_grain() {
+    constexpr int32_t watched_x = 100;
+    constexpr int32_t unwatched_x = watched_x + 625 * CIVSIM_LAND_CELL_SIZE;
+    constexpr int32_t settlement_z = -40;
+    constexpr int32_t farmers = 2;
+    constexpr int64_t steps_farmed = 6000;
+    constexpr int32_t tolerated_grain_difference = 2;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
+    Host host;
+    host.send_watchers({{static_cast<double>(watched_x), static_cast<double>(settlement_z)}});
+    int32_t watched_id = found_civilization_with_a_cleared_stockpile_and_farm(host, watched_x, settlement_z);
+    int32_t unwatched_id = found_civilization_with_a_cleared_stockpile_and_farm(host, unwatched_x, settlement_z);
+    require(host.watched_changes.size() == 1 && host.watched_changes[0].civilization_id == watched_id,
+        "exactly the Civilization next to the watcher should have become Watched");
+    for (int32_t civilization_id : {watched_id, unwatched_id}) {
+        host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+            civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_FARM, farmers, 0});
+    }
+
+    auto grain_of = [](const CivilizationReport& report) {
+        return report.stockpiles_hold(GRAIN_GOODS_ID) + report.carried(GRAIN_GOODS_ID);
+    };
+    CivilizationReport watched;
+    CivilizationReport unwatched;
+    for (int64_t step = 0; step < steps_farmed; ++step) {
+        host.send_watchers({{static_cast<double>(watched_x), static_cast<double>(settlement_z)}});
+        host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{watched_id, 0});
+        host.send(CIVSIM_MESSAGE_CIVILIZATION_REQUEST, civsim_civilization_request_message{unwatched_id, 0});
+        host.take_step_while_paused();
+        watched = host.take_report_of_last_step();
+        unwatched = host.take_report_of_last_step();
+        require(watched.civilization.is_watched == 1 && unwatched.civilization.is_watched == 0,
+            "the Civilizations did not stay Watched and unwatched");
+        require(std::abs(grain_of(watched) - grain_of(unwatched)) <= tolerated_grain_difference,
+            "on step " + std::to_string(step) + " there is " + std::to_string(grain_of(watched))
+                + " grain Watched but " + std::to_string(grain_of(unwatched)) + " unwatched");
+    }
+    std::printf("after %lld steps of farming: %d grain Watched, %d unwatched, the Caravan brought %d\n",
+        static_cast<long long>(steps_farmed), grain_of(watched), grain_of(unwatched), CARAVAN_GRAIN);
+    require(grain_of(watched) > CARAVAN_GRAIN && grain_of(unwatched) > CARAVAN_GRAIN,
+        "no grain was farmed, so the test proved less");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
+void wood_gatherers_and_farmers_are_set_independently_and_refused_beyond_the_citizens() {
+    constexpr int32_t wood_gatherers = 1;
+    constexpr int32_t farmers = 2;
+
+    start_engine(FAST_STEP, 1, nanoseconds(0));
+    require_ok(civsim_engine_pause(), "civsim_engine_pause");
+    Host host;
+    int32_t civilization_id = host.found_civilization_while_paused(100, -40);
+    auto set = [&](int32_t job, int32_t citizen_count) {
+        host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+            civsim_set_job_citizens_message{civilization_id, job, citizen_count, 0});
+        return host.observe_after_step_while_paused(civilization_id);
+    };
+    auto require_jobs = [&](const CivilizationReport& report, int32_t expected_wood_gatherers,
+            int32_t expected_farmers, const std::string& after) {
+        report.print_citizens();
+        require(citizens_with_job(report, CIVSIM_JOB_GATHER_WOOD) == expected_wood_gatherers
+                && citizens_with_job(report, CIVSIM_JOB_FARM) == expected_farmers,
+            "after " + after + " there are " + std::to_string(citizens_with_job(report, CIVSIM_JOB_GATHER_WOOD))
+                + " wood gatherers and " + std::to_string(citizens_with_job(report, CIVSIM_JOB_FARM)) + " farmers");
+    };
+
+    require_jobs(set(CIVSIM_JOB_GATHER_WOOD, wood_gatherers), wood_gatherers, 0, "setting wood gatherers");
+    require_jobs(set(CIVSIM_JOB_FARM, farmers), wood_gatherers, farmers, "setting farmers");
+    require(host.refusals.empty(), "a count within the Citizens was refused");
+
+    require_jobs(set(CIVSIM_JOB_FARM, CARAVAN_SETTLERS - wood_gatherers + 1), wood_gatherers, farmers,
+        "setting too many farmers");
+    require_jobs(set(CIVSIM_JOB_GATHER_WOOD, CARAVAN_SETTLERS - farmers + 1), wood_gatherers, farmers,
+        "setting too many wood gatherers");
+    require(host.refusals.size() == 2, "the engine refused " + std::to_string(host.refusals.size())
+        + " orders, expected 2");
+    for (const civsim_order_refused_message& refusal : host.refusals) {
+        require(refusal.order_kind == CIVSIM_MESSAGE_SET_JOB_CITIZENS
+                && refusal.reason == CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE,
+            "a count beyond the Citizens was not refused as out of range");
+    }
+
+    require_jobs(set(CIVSIM_JOB_GATHER_WOOD, 0), 0, farmers, "setting no wood gatherers");
+    require_jobs(set(CIVSIM_JOB_FARM, CARAVAN_SETTLERS), 0, CARAVAN_SETTLERS, "setting every Citizen to farm");
+
+    require_ok(civsim_engine_stop(), "civsim_engine_stop");
+}
+
 const std::map<std::string, void (*)()> TESTS{
     {"calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency",
         calendar_advances_at_the_fixed_step_regardless_of_exchange_frequency},
@@ -1434,6 +1624,14 @@ const std::map<std::string, void (*)()> TESTS{
         house_is_built_from_caravan_wood_before_any_stockpile_exists_and_from_stockpile_wood_afterwards},
     {"goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_on_every_step",
         goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_on_every_step},
+    {"farmer_on_a_cleared_farm_stores_grain_cycle_after_cycle",
+        farmer_on_a_cleared_farm_stores_grain_cycle_after_cycle},
+    {"unsown_farm_produces_nothing_and_a_farm_with_no_farmers_stays_as_it_is",
+        unsown_farm_produces_nothing_and_a_farm_with_no_farmers_stays_as_it_is},
+    {"watched_and_unwatched_farms_of_the_same_time_end_with_comparable_grain",
+        watched_and_unwatched_farms_of_the_same_time_end_with_comparable_grain},
+    {"wood_gatherers_and_farmers_are_set_independently_and_refused_beyond_the_citizens",
+        wood_gatherers_and_farmers_are_set_independently_and_refused_beyond_the_citizens},
 };
 
 }

@@ -280,7 +280,13 @@ public final class Civilizations {
                         Engine.getInt(plot, layout, "stall_reason"),
                         Engine.getInt(plot, layout, "clearing_labour_done"),
                         Engine.getInt(plot, layout, "clearing_labour_required"),
-                        Engine.getInt(plot, layout, "stock_capacity")));
+                        Engine.getInt(plot, layout, "stock_capacity"),
+                        Engine.getInt(plot, layout, "sowing_labour_done"),
+                        Engine.getInt(plot, layout, "sowing_labour_required"),
+                        Engine.getInt(plot, layout, "growing_steps_done"),
+                        Engine.getInt(plot, layout, "growing_steps_required"),
+                        Engine.getInt(plot, layout, "grain_harvested"),
+                        Engine.getInt(plot, layout, "grain_per_harvest")));
         deliverReportOnceComplete();
     }
 

@@ -24,7 +24,10 @@ public final class PlotCommands {
                 .then(Commands.literal("stockpile-plot")
                         .then(DebugCommands.civilizationArgumentBuilder()
                                 .executes(context -> markPlotWhereTheRulerStands(context,
-                                        Engine.PLOT_KIND_STOCKPILE)))));
+                                        Engine.PLOT_KIND_STOCKPILE))))
+                .then(Commands.literal("farm-plot")
+                        .then(DebugCommands.civilizationArgumentBuilder()
+                                .executes(context -> markPlotWhereTheRulerStands(context, Engine.PLOT_KIND_FARM)))));
     }
 
     private static int markPlotWhereTheRulerStands(CommandContext<CommandSourceStack> context, int plotKind)

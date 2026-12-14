@@ -66,7 +66,7 @@ public final class RulerNotices {
     private static String toldExplanation(int civilizationId, int reason) {
         return switch (reason) {
             case Engine.TOLD_NOWHERE_TO_STORE -> "Civilization " + civilizationId
-                    + "'s wood gatherers have nowhere to store wood: no Cleared Stockpile has room";
+                    + "'s wood gatherers or farmers have nowhere to store: no Cleared Stockpile has room";
             default -> throw new IllegalStateException("CivSim engine told the Ruler of Civilization "
                     + civilizationId + " something for unknown reason " + reason);
         };

@@ -22,6 +22,11 @@ constexpr int32_t HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP = 2;
 constexpr int32_t HOUSE_PLOT_REACH_SOUTH_OF_DOORSTEP = 5;
 constexpr int32_t STOCKPILE_PLOT_REACH_FROM_CENTRE = 2;
 constexpr int32_t STOCKPILE_CAPACITY = 20;
+constexpr int32_t FARM_PLOT_REACH_FROM_CENTRE = 2;
+constexpr int32_t FARM_SOWING_LABOUR_STEPS = 60;
+constexpr int32_t FARM_GROWING_STEPS = 1200;
+constexpr int32_t FARM_GRAIN_PER_HARVEST = 4;
+constexpr int32_t STEPS_TO_HARVEST_ONE_GRAIN = 10;
 constexpr double WATCHED_DISTANCE = 192;
 constexpr int32_t AI_RULER_PLOTS_EAST_OF_SETTLEMENT = 6;
 constexpr int32_t AI_RULER_STOCKPILE_PLOT_NORTH_OF_SETTLEMENT = 4;
@@ -77,6 +82,13 @@ GroundBounds bounds_of(const Plot& plot) {
             plot.z - STOCKPILE_PLOT_REACH_FROM_CENTRE,
             plot.z + STOCKPILE_PLOT_REACH_FROM_CENTRE};
     }
+    if (plot.kind == CIVSIM_PLOT_KIND_FARM) {
+        return GroundBounds{
+            plot.x - FARM_PLOT_REACH_FROM_CENTRE,
+            plot.x + FARM_PLOT_REACH_FROM_CENTRE,
+            plot.z - FARM_PLOT_REACH_FROM_CENTRE,
+            plot.z + FARM_PLOT_REACH_FROM_CENTRE};
+    }
     return GroundBounds{
         plot.x - HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
         plot.x + HOUSE_PLOT_REACH_EAST_AND_WEST_OF_DOORSTEP,
@@ -116,6 +128,62 @@ bool is_cleared_stockpile(const Plot& plot) {
     return plot.kind == CIVSIM_PLOT_KIND_STOCKPILE && is_cleared(plot);
 }
 
+bool is_cleared_farm(const Plot& plot) {
+    return plot.kind == CIVSIM_PLOT_KIND_FARM && is_cleared(plot);
+}
+
+bool is_sown(const Plot& plot) {
+    return plot.sowing_labour_done == FARM_SOWING_LABOUR_STEPS;
+}
+
+bool is_ripe(const Plot& plot) {
+    return plot.growing_steps_done == FARM_GROWING_STEPS;
+}
+
+bool is_harvesting(int32_t task) {
+    return task == CIVSIM_TASK_WALKING_TO_HARVEST || task == CIVSIM_TASK_HARVESTING;
+}
+
+bool is_farming(int32_t task) {
+    return task == CIVSIM_TASK_WALKING_TO_SOW || task == CIVSIM_TASK_SOWING || is_harvesting(task);
+}
+
+int32_t farmers_working_on(const Civilization& civilization, int32_t plot_id) {
+    return static_cast<int32_t>(std::count_if(civilization.citizens.begin(), civilization.citizens.end(),
+        [plot_id](const Citizen& citizen) { return is_farming(citizen.task) && citizen.plot_id == plot_id; }));
+}
+
+int32_t grain_not_yet_claimed_on(const Civilization& civilization, int32_t plot_id) {
+    const Plot& plot = civilization.plots[plot_id];
+    if (!is_cleared_farm(plot) || !is_ripe(plot)) {
+        return 0;
+    }
+    int32_t not_yet_claimed = FARM_GRAIN_PER_HARVEST - plot.grain_harvested;
+    for (const Citizen& citizen : civilization.citizens) {
+        if (is_harvesting(citizen.task) && citizen.plot_id == plot_id) {
+            --not_yet_claimed;
+        }
+    }
+    return not_yet_claimed;
+}
+
+bool a_farm_awaits_harvest(const Civilization& civilization) {
+    for (int32_t plot_id = 0; plot_id < static_cast<int32_t>(civilization.plots.size()); ++plot_id) {
+        if (grain_not_yet_claimed_on(civilization, plot_id) > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void grow_farms(Civilization& civilization) {
+    for (Plot& plot : civilization.plots) {
+        if (is_cleared_farm(plot) && is_sown(plot) && !is_ripe(plot)) {
+            ++plot.growing_steps_done;
+        }
+    }
+}
+
 bool is_stockpile_id(const std::vector<Plot>& plots, int32_t holder) {
     return holder >= 0 && holder < static_cast<int32_t>(plots.size())
         && plots[holder].kind == CIVSIM_PLOT_KIND_STOCKPILE;
@@ -132,7 +200,7 @@ bool caravan_is_gone(const Civilization& civilization) {
 bool reserves_room_in_holder(int32_t task) {
     return task == CIVSIM_TASK_WALKING_TO_TREES || task == CIVSIM_TASK_FELLING_TREE
         || task == CIVSIM_TASK_CARRYING_WOOD_TO_STOCKPILE || task == CIVSIM_TASK_WALKING_TO_CARAVAN
-        || task == CIVSIM_TASK_HAULING_TO_STOCKPILE;
+        || task == CIVSIM_TASK_HAULING_TO_STOCKPILE || is_harvesting(task);
 }
 
 int32_t room_left_in(const Civilization& civilization, int32_t stockpile_id) {
@@ -311,7 +379,7 @@ void request_land_of(const Civilization& civilization, MessageBatch& outbound) {
 bool works_on_a_plot(int32_t task) {
     return task == CIVSIM_TASK_WALKING_TO_FETCH_WOOD || task == CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
         || task == CIVSIM_TASK_WALKING_TO_PLOT || task == CIVSIM_TASK_BUILDING
-        || task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT || task == CIVSIM_TASK_CLEARING_PLOT;
+        || task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT || task == CIVSIM_TASK_CLEARING_PLOT || is_farming(task);
 }
 
 std::string listing_of(const std::vector<std::string>& goods_names) {
@@ -324,13 +392,16 @@ std::string listing_of(const std::vector<std::string>& goods_names) {
 
 Plot read_plot(SaveFileReader& reader, int32_t goods_count) {
     Plot plot{
-        reader.read_int32("kind", CIVSIM_PLOT_KIND_HOUSE, CIVSIM_PLOT_KIND_STOCKPILE),
+        reader.read_int32("kind", CIVSIM_PLOT_KIND_HOUSE, CIVSIM_PLOT_KIND_FARM),
         reader.read_int32("x", LOWEST_INT32, HIGHEST_INT32),
         reader.read_int32("z", LOWEST_INT32, HIGHEST_INT32),
         reader.read_int32("clearing_labour_done", 0, PLOT_CLEARING_LABOUR_STEPS),
         reader.read_int32("wood_delivered", 0, HOUSE_WOOD),
         reader.read_int32("labour_done", 0, HOUSE_LABOUR_STEPS),
-        {}};
+        {},
+        reader.read_int32("sowing_labour_done", 0, FARM_SOWING_LABOUR_STEPS),
+        reader.read_int32("growing_steps_done", 0, FARM_GROWING_STEPS),
+        reader.read_int32("grain_harvested", 0, FARM_GRAIN_PER_HARVEST - 1)};
     if (plot.kind == CIVSIM_PLOT_KIND_STOCKPILE) {
         for (int32_t goods_id = 0; goods_id < goods_count; ++goods_id) {
             plot.stock_by_goods_id.push_back(reader.read_int32("stock", 0, STOCKPILE_CAPACITY));
@@ -346,19 +417,22 @@ Plot read_plot(SaveFileReader& reader, int32_t goods_count) {
 Citizen read_citizen(SaveFileReader& reader, const std::vector<Plot>& plots, int32_t goods_count) {
     Citizen citizen{
         Position{reader.read_real("position_x"), reader.read_real("position_z")},
-        reader.read_int32("job", CIVSIM_JOB_WORKER, CIVSIM_JOB_GATHER_WOOD),
-        reader.read_int32("task", CIVSIM_TASK_IDLE, CIVSIM_TASK_HAULING_TO_STOCKPILE),
+        reader.read_int32("job", CIVSIM_JOB_WORKER, CIVSIM_JOB_FARM),
+        reader.read_int32("task", CIVSIM_TASK_IDLE, CIVSIM_TASK_HARVESTING),
         reader.read_int32("carried_goods_id", CIVSIM_GOODS_NONE, goods_count - 1),
         reader.read_int32("carried_amount", 0, HIGHEST_INT32),
         Position{reader.read_real("destination_x"), reader.read_real("destination_z")},
         reader.read_int32("plot_id", 0, HIGHEST_INT32),
         reader.read_int32("holder", CIVSIM_GOODS_HELD_BY_CARAVAN, HIGHEST_INT32),
-        reader.read_int32("felling_steps_done", 0, STEPS_TO_FELL_A_TREE),
+        reader.read_int32("task_steps_done", 0, std::max(STEPS_TO_FELL_A_TREE, STEPS_TO_HARVEST_ONE_GRAIN)),
         reader.read_int32("steps_left_to_walk", 0, HIGHEST_INT32)};
     int32_t plot_count = static_cast<int32_t>(plots.size());
     if (works_on_a_plot(citizen.task) && citizen.plot_id >= plot_count) {
         reader.fail("a Citizen works on Plot " + std::to_string(citizen.plot_id) + " of a Civilization with "
             + std::to_string(plot_count) + " Plots");
+    }
+    if (is_farming(citizen.task) && plots[citizen.plot_id].kind != CIVSIM_PLOT_KIND_FARM) {
+        reader.fail("a Citizen farms Plot " + std::to_string(citizen.plot_id) + ", which is not a Farm");
     }
     if (reserves_room_in_holder(citizen.task) && !is_stockpile_id(plots, citizen.holder)) {
         reader.fail("a Citizen stores into Plot " + std::to_string(citizen.holder) + ", which is not a Stockpile");
@@ -380,7 +454,8 @@ Citizen read_citizen(SaveFileReader& reader, const std::vector<Plot>& plots, int
 Simulation::Simulation(const std::filesystem::path& data_directory)
     : catalogue(read_goods_catalogue(data_directory / "goods.txt")),
       caravan(read_caravan(data_directory / "caravan.txt", catalogue)),
-      wood_goods_id(catalogue.id_of("wood")) {}
+      wood_goods_id(catalogue.id_of("wood")),
+      grain_goods_id(catalogue.id_of("grain")) {}
 
 void Simulation::handle_inbound(int32_t kind, const uint8_t* payload, MessageBatch& outbound) {
     switch (kind) {
@@ -424,6 +499,7 @@ void Simulation::advance(MessageBatch& outbound) {
         if (civilization.is_led_by_ai_ruler && civilization.plots.empty()) {
             let_ai_ruler_give_orders(civilization_id, outbound);
         }
+        grow_farms(civilization);
         for (Citizen& citizen : civilization.citizens) {
             advance_citizen(civilization, citizen);
         }
@@ -469,6 +545,9 @@ void Simulation::save_state(SaveFileWriter& writer) const {
             writer.write_integer("clearing_labour_done", plot.clearing_labour_done);
             writer.write_integer("wood_delivered", plot.wood_delivered);
             writer.write_integer("labour_done", plot.labour_done);
+            writer.write_integer("sowing_labour_done", plot.sowing_labour_done);
+            writer.write_integer("growing_steps_done", plot.growing_steps_done);
+            writer.write_integer("grain_harvested", plot.grain_harvested);
             for (int32_t amount : plot.stock_by_goods_id) {
                 writer.write_integer("stock", amount);
             }
@@ -485,7 +564,7 @@ void Simulation::save_state(SaveFileWriter& writer) const {
             writer.write_real("destination_z", citizen.destination.z);
             writer.write_integer("plot_id", citizen.plot_id);
             writer.write_integer("holder", citizen.holder);
-            writer.write_integer("felling_steps_done", citizen.felling_steps_done);
+            writer.write_integer("task_steps_done", citizen.task_steps_done);
             writer.write_integer("steps_left_to_walk", citizen.steps_left_to_walk);
         }
     }
@@ -573,17 +652,28 @@ void Simulation::set_job_citizens(const civsim_set_job_citizens_message& order, 
     if (!is_founded(order.civilization_id)) {
         return refuse(CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION);
     }
-    if (order.job != CIVSIM_JOB_GATHER_WOOD) {
+    if (order.job != CIVSIM_JOB_GATHER_WOOD && order.job != CIVSIM_JOB_FARM) {
         return refuse(CIVSIM_REFUSAL_UNKNOWN_JOB);
     }
-    Civilization& civilization = civilizations[order.civilization_id];
-    int32_t citizen_count = static_cast<int32_t>(civilization.citizens.size());
-    if (order.citizen_count < 0 || order.citizen_count > citizen_count) {
+    std::vector<Citizen>& citizens = civilizations[order.civilization_id].citizens;
+    int32_t with_another_job = static_cast<int32_t>(std::count_if(citizens.begin(), citizens.end(),
+        [&](const Citizen& citizen) { return citizen.job != CIVSIM_JOB_WORKER && citizen.job != order.job; }));
+    if (order.citizen_count < 0 || order.citizen_count + with_another_job > static_cast<int32_t>(citizens.size())) {
         return refuse(CIVSIM_REFUSAL_CITIZEN_COUNT_OUT_OF_RANGE);
     }
-    for (int32_t citizen_id = 0; citizen_id < citizen_count; ++citizen_id) {
-        civilization.citizens[citizen_id].job =
-            citizen_id < order.citizen_count ? CIVSIM_JOB_GATHER_WOOD : CIVSIM_JOB_WORKER;
+    int32_t with_the_job = static_cast<int32_t>(std::count_if(citizens.begin(), citizens.end(),
+        [&](const Citizen& citizen) { return citizen.job == order.job; }));
+    for (Citizen& citizen : citizens) {
+        if (with_the_job < order.citizen_count && citizen.job == CIVSIM_JOB_WORKER) {
+            citizen.job = order.job;
+            ++with_the_job;
+        }
+    }
+    for (auto citizen = citizens.rbegin(); citizen != citizens.rend(); ++citizen) {
+        if (with_the_job > order.citizen_count && citizen->job == order.job) {
+            citizen->job = CIVSIM_JOB_WORKER;
+            --with_the_job;
+        }
     }
 }
 
@@ -595,7 +685,8 @@ void Simulation::place_plot(const civsim_place_plot_message& order, MessageBatch
     if (!is_founded(order.civilization_id)) {
         return refuse(CIVSIM_REFUSAL_UNKNOWN_CIVILIZATION);
     }
-    if (order.kind != CIVSIM_PLOT_KIND_HOUSE && order.kind != CIVSIM_PLOT_KIND_STOCKPILE) {
+    if (order.kind != CIVSIM_PLOT_KIND_HOUSE && order.kind != CIVSIM_PLOT_KIND_STOCKPILE
+            && order.kind != CIVSIM_PLOT_KIND_FARM) {
         return refuse(CIVSIM_REFUSAL_UNKNOWN_PLOT_KIND);
     }
     Plot plot{order.kind, order.x, order.z};
@@ -730,11 +821,13 @@ void Simulation::let_ai_ruler_give_orders(int32_t civilization_id, MessageBatch&
 
 void Simulation::tell_ruler_once_there_is_nowhere_to_store(int32_t civilization_id, MessageBatch& outbound) {
     Civilization& civilization = civilizations[civilization_id];
-    bool a_wood_gatherer_waits = std::any_of(civilization.citizens.begin(), civilization.citizens.end(),
-        [](const Citizen& citizen) {
-            return citizen.job == CIVSIM_JOB_GATHER_WOOD && citizen.task == CIVSIM_TASK_IDLE;
+    bool farm_awaits_harvest = a_farm_awaits_harvest(civilization);
+    bool a_gatherer_waits = std::any_of(civilization.citizens.begin(), civilization.citizens.end(),
+        [&](const Citizen& citizen) {
+            return citizen.task == CIVSIM_TASK_IDLE
+                && (citizen.job == CIVSIM_JOB_GATHER_WOOD || (citizen.job == CIVSIM_JOB_FARM && farm_awaits_harvest));
         });
-    bool has_nowhere_to_store = a_wood_gatherer_waits && !a_stockpile_has_room(civilization);
+    bool has_nowhere_to_store = a_gatherer_waits && !a_stockpile_has_room(civilization);
     if (has_nowhere_to_store && !civilization.ruler_is_told_nowhere_to_store) {
         outbound.append(CIVSIM_MESSAGE_RULER_TOLD,
             civsim_ruler_told_message{civilization_id, CIVSIM_TOLD_NOWHERE_TO_STORE});
@@ -763,12 +856,16 @@ civsim_plot_message Simulation::plot_message_of(
     const Civilization& civilization = civilizations[civilization_id];
     const Plot& plot = civilization.plots[plot_id];
     bool is_house = plot.kind == CIVSIM_PLOT_KIND_HOUSE;
+    bool is_farm = plot.kind == CIVSIM_PLOT_KIND_FARM;
     return civsim_plot_message{
         civilization_id, plot_id, plot.x, plot.z,
         plot.wood_delivered, is_house ? HOUSE_WOOD : 0, plot.labour_done, is_house ? HOUSE_LABOUR_STEPS : 0,
         stall_reason_of(civilization, plot, survey),
         plot.kind, plot.clearing_labour_done, PLOT_CLEARING_LABOUR_STEPS,
-        is_house ? 0 : STOCKPILE_CAPACITY, 0};
+        plot.kind == CIVSIM_PLOT_KIND_STOCKPILE ? STOCKPILE_CAPACITY : 0,
+        plot.sowing_labour_done, is_farm ? FARM_SOWING_LABOUR_STEPS : 0,
+        plot.growing_steps_done, is_farm ? FARM_GROWING_STEPS : 0,
+        plot.grain_harvested, is_farm ? FARM_GRAIN_PER_HARVEST : 0, 0};
 }
 
 bool Simulation::is_founded(int32_t civilization_id) const {
@@ -854,7 +951,7 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
         case CIVSIM_TASK_WALKING_TO_TREES:
             if (has_reached_destination(citizen, civilization.is_watched)) {
                 citizen.task = CIVSIM_TASK_FELLING_TREE;
-                citizen.felling_steps_done = 0;
+                citizen.task_steps_done = 0;
             }
             break;
         case CIVSIM_TASK_FELLING_TREE: {
@@ -862,7 +959,7 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
                 land_cell_containing(citizen.position.z)});
             if (cell.trees == 0) {
                 citizen.task = CIVSIM_TASK_IDLE;
-            } else if (++citizen.felling_steps_done == STEPS_TO_FELL_A_TREE) {
+            } else if (++citizen.task_steps_done == STEPS_TO_FELL_A_TREE) {
                 --cell.trees;
                 ++cell.trees_harvested;
                 citizen.carried_goods_id = wood_goods_id;
@@ -937,6 +1034,39 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
             }
             break;
         }
+        case CIVSIM_TASK_WALKING_TO_SOW:
+            if (has_reached_destination(citizen, civilization.is_watched)) {
+                citizen.task = CIVSIM_TASK_SOWING;
+            }
+            break;
+        case CIVSIM_TASK_SOWING: {
+            Plot& plot = civilization.plots[citizen.plot_id];
+            if (is_sown(plot)) {
+                citizen.task = CIVSIM_TASK_IDLE;
+            } else {
+                ++plot.sowing_labour_done;
+            }
+            break;
+        }
+        case CIVSIM_TASK_WALKING_TO_HARVEST:
+            if (has_reached_destination(citizen, civilization.is_watched)) {
+                citizen.task = CIVSIM_TASK_HARVESTING;
+                citizen.task_steps_done = 0;
+            }
+            break;
+        case CIVSIM_TASK_HARVESTING:
+            if (++citizen.task_steps_done == STEPS_TO_HARVEST_ONE_GRAIN) {
+                Plot& plot = civilization.plots[citizen.plot_id];
+                if (++plot.grain_harvested == FARM_GRAIN_PER_HARVEST) {
+                    plot.sowing_labour_done = 0;
+                    plot.growing_steps_done = 0;
+                    plot.grain_harvested = 0;
+                }
+                citizen.carried_goods_id = grain_goods_id;
+                citizen.carried_amount = 1;
+                set_out(citizen, CIVSIM_TASK_HAULING_TO_STOCKPILE, holder_position(civilization, citizen.holder));
+            }
+            break;
         default:
             throw std::logic_error("a Citizen has unknown task " + std::to_string(citizen.task));
     }
@@ -951,6 +1081,10 @@ void Simulation::choose_task(const Civilization& civilization, Citizen& citizen)
             citizen.holder = *stockpile;
             set_out(citizen, CIVSIM_TASK_WALKING_TO_TREES, *trees);
         }
+        return;
+    }
+    if (citizen.job == CIVSIM_JOB_FARM) {
+        choose_farming_task(civilization, citizen);
         return;
     }
     for (int32_t plot_id = 0; plot_id < static_cast<int32_t>(civilization.plots.size()); ++plot_id) {
@@ -987,4 +1121,36 @@ void Simulation::choose_task(const Civilization& civilization, Citizen& citizen)
             }
         }
     }
+}
+
+void Simulation::choose_farming_task(const Civilization& civilization, Citizen& citizen) const {
+    std::optional<int32_t> chosen_farm;
+    int32_t chosen_task = CIVSIM_TASK_IDLE;
+    std::optional<int32_t> chosen_stockpile;
+    for (int32_t plot_id = 0; plot_id < static_cast<int32_t>(civilization.plots.size()); ++plot_id) {
+        const Plot& plot = civilization.plots[plot_id];
+        if (!is_cleared_farm(plot)
+                || (chosen_farm.has_value()
+                    && farmers_working_on(civilization, plot_id) >= farmers_working_on(civilization, *chosen_farm))) {
+            continue;
+        }
+        if (!is_sown(plot)) {
+            chosen_farm = plot_id;
+            chosen_task = CIVSIM_TASK_WALKING_TO_SOW;
+        } else if (grain_not_yet_claimed_on(civilization, plot_id) > 0) {
+            if (std::optional<int32_t> stockpile = nearest_stockpile_with_room(civilization, plot_position(plot))) {
+                chosen_farm = plot_id;
+                chosen_task = CIVSIM_TASK_WALKING_TO_HARVEST;
+                chosen_stockpile = stockpile;
+            }
+        }
+    }
+    if (!chosen_farm.has_value()) {
+        return;
+    }
+    citizen.plot_id = *chosen_farm;
+    if (chosen_task == CIVSIM_TASK_WALKING_TO_HARVEST) {
+        citizen.holder = *chosen_stockpile;
+    }
+    set_out(citizen, chosen_task, plot_position(civilization.plots[*chosen_farm]));
 }

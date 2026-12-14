@@ -42,6 +42,7 @@ public final class Engine {
 
     public static final int JOB_WORKER = 0;
     public static final int JOB_GATHER_WOOD = 1;
+    public static final int JOB_FARM = 2;
 
     public static final int TASK_IDLE = 0;
     public static final int TASK_WALKING_TO_TREES = 1;
@@ -55,6 +56,10 @@ public final class Engine {
     public static final int TASK_CLEARING_PLOT = 9;
     public static final int TASK_WALKING_TO_CARAVAN = 10;
     public static final int TASK_HAULING_TO_STOCKPILE = 11;
+    public static final int TASK_WALKING_TO_SOW = 12;
+    public static final int TASK_SOWING = 13;
+    public static final int TASK_WALKING_TO_HARVEST = 14;
+    public static final int TASK_HARVESTING = 15;
 
     public static final int STALL_NONE = 0;
     public static final int STALL_LAND_HAS_TOO_FEW_TREES = 1;
@@ -71,6 +76,7 @@ public final class Engine {
 
     public static final int PLOT_KIND_HOUSE = 1;
     public static final int PLOT_KIND_STOCKPILE = 2;
+    public static final int PLOT_KIND_FARM = 3;
 
     public static final int GOODS_NONE = -1;
     public static final int GOODS_HELD_BY_CARAVAN = -1;
@@ -147,6 +153,12 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("clearing_labour_done"),
             ValueLayout.JAVA_INT.withName("clearing_labour_required"),
             ValueLayout.JAVA_INT.withName("stock_capacity"),
+            ValueLayout.JAVA_INT.withName("sowing_labour_done"),
+            ValueLayout.JAVA_INT.withName("sowing_labour_required"),
+            ValueLayout.JAVA_INT.withName("growing_steps_done"),
+            ValueLayout.JAVA_INT.withName("growing_steps_required"),
+            ValueLayout.JAVA_INT.withName("grain_harvested"),
+            ValueLayout.JAVA_INT.withName("grain_per_harvest"),
             ValueLayout.JAVA_INT.withName("padding"));
     public static final StructLayout ORDER_REFUSED_MESSAGE_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("order_kind"),
@@ -178,7 +190,7 @@ public final class Engine {
             ValueLayout.ADDRESS.withName("data_directory_utf8"),
             ValueLayout.ADDRESS.withName("save_file_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 12;
+    private static final int EXPECTED_INTERFACE_VERSION = 13;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";

@@ -65,6 +65,10 @@ foreach(harness_test
     full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_the_nearer_one_with_room
     house_is_built_from_caravan_wood_before_any_stockpile_exists_and_from_stockpile_wood_afterwards
     goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_on_every_step
+    farmer_on_a_cleared_farm_stores_grain_cycle_after_cycle
+    unsown_farm_produces_nothing_and_a_farm_with_no_farmers_stays_as_it_is
+    watched_and_unwatched_farms_of_the_same_time_end_with_comparable_grain
+    wood_gatherers_and_farmers_are_set_independently_and_refused_beyond_the_citizens
 )
     add_test(NAME ${harness_test} COMMAND civsim_engine_harness ${harness_test})
 endforeach()
