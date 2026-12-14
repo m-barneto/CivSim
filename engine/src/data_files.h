@@ -29,7 +29,7 @@ struct PlotKind {
     GroundBounds footprint;
     int32_t clearing_labour;
     int32_t build_labour;
-    int32_t wood_needed;
+    std::vector<int32_t> goods_needed_by_goods_id;
     int32_t stock_capacity;
 
     bool holds_stock() const;

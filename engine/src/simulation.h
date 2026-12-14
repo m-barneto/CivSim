@@ -48,8 +48,8 @@ struct Plot {
     int32_t x;
     int32_t z;
     int32_t clearing_labour_done = 0;
-    int32_t wood_delivered = 0;
     int32_t labour_done = 0;
+    std::vector<int32_t> goods_delivered_by_goods_id;
     std::vector<int32_t> stock_by_goods_id;
 };
 
@@ -104,7 +104,7 @@ private:
     Civilization& civilization_named_by(int32_t civilization_id, const char* message_name);
     LandSurvey survey_land_of(const Civilization& civilization) const;
     std::optional<Position> nearest_trees(const Civilization& civilization, Position from) const;
-    int32_t wood_still_to_fetch_for(const Civilization& civilization, int32_t plot_id) const;
+    int32_t goods_still_to_fetch_for(const Civilization& civilization, int32_t plot_id, int32_t goods_id) const;
     int32_t stall_reason_of(const Civilization& civilization, const Plot& plot, const LandSurvey& survey) const;
     civsim_citizen_message citizen_message_of(int32_t civilization_id, int32_t citizen_id) const;
     civsim_plot_message plot_message_of(int32_t civilization_id, int32_t plot_id, const LandSurvey& survey) const;

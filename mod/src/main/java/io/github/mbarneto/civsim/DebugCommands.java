@@ -116,7 +116,7 @@ public final class DebugCommands {
             int heldAmount = stock.stream().mapToInt(CivilizationReport.GoodsStock::amount).sum();
             return clearing + ", Stock " + heldAmount + "/" + plot.stockCapacity() + ": " + goodsList(stock);
         }
-        return clearing + ", wood " + plot.woodDelivered() + "/" + plot.woodRequired() + ", labour "
+        return clearing + ", Goods " + plot.goodsDelivered() + "/" + plot.goodsRequired() + ", labour "
                 + plot.labourDone() + "/" + plot.labourRequired() + ", " + stallName(plot.stallReason());
     }
 
@@ -145,8 +145,8 @@ public final class DebugCommands {
             case Engine.TASK_WALKING_TO_TREES -> "walking to trees";
             case Engine.TASK_FELLING_TREE -> "felling a tree";
             case Engine.TASK_CARRYING_WOOD_TO_STOCKPILE -> "carrying wood to a Stockpile";
-            case Engine.TASK_WALKING_TO_FETCH_WOOD -> "walking to fetch wood";
-            case Engine.TASK_CARRYING_WOOD_TO_PLOT -> "carrying wood to a Plot";
+            case Engine.TASK_WALKING_TO_FETCH_GOODS -> "walking to fetch Goods";
+            case Engine.TASK_CARRYING_GOODS_TO_PLOT -> "carrying Goods to a Plot";
             case Engine.TASK_WALKING_TO_PLOT -> "walking to a Plot";
             case Engine.TASK_BUILDING -> "building";
             case Engine.TASK_WALKING_TO_CLEAR_PLOT -> "walking to Clear a Plot";
@@ -159,6 +159,7 @@ public final class DebugCommands {
         return switch (stallReason) {
             case Engine.STALL_NONE -> "not stalled";
             case Engine.STALL_LAND_HAS_TOO_FEW_TREES -> "stalled: its Land has too few trees";
+            case Engine.STALL_TOO_FEW_GOODS -> "stalled: too few Goods it needs are within reach";
             default -> throw new IllegalStateException("CivSim engine reported unknown stall reason " + stallReason);
         };
     }

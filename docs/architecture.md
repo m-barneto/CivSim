@@ -69,13 +69,13 @@ The engine is a handful of source files in three layers: a C surface, a thread a
 
 | File | Layer | Responsibility |
 | --- | --- | --- |
-| `include/civsim_engine.h` | C surface | The whole contract: message kinds, payload structs, enum values, host functions, interface version (14) |
+| `include/civsim_engine.h` | C surface | The whole contract: message kinds, payload structs, enum values, host functions, interface version (15) |
 | `src/civsim_engine.cpp` | C surface | Holds the one running `Engine`, turns exceptions into an error code plus `civsim_engine_last_error`, exports one size function per struct |
 | `src/engine.cpp`, `engine.h` | Thread and mailbox | The tick thread, step timing, pause and speed, inbound validation, the two pending queues, save orchestration, the calendar |
 | `src/message_batch.h` | Thread and mailbox | `MessageBatch::append`: header plus payload bytes |
 | `src/simulation.cpp`, `simulation.h` | Rules | All state and all rules: `handle_inbound`, `advance`, `save_state`, `load_state` |
 | `src/data_files.cpp` | Rules | Reads `goods.txt` into the Goods catalogue, `plots.txt` into the Plot kind catalogue, and `caravan.txt` into the Caravan's Settlers and Goods |
-| `src/save_file.cpp` | Rules | Line-per-field text writer and reader with a format version (4) |
+| `src/save_file.cpp` | Rules | Line-per-field text writer and reader with a format version (5) |
 | `harness/harness.cpp` | Test | 21 named scenarios run by ctest, driving the DLL exactly as the mod does |
 
 ### State the Simulation holds
@@ -84,14 +84,14 @@ The engine is a handful of source files in three layers: a C surface, a thread a
 - `civilizations`: a vector; a Civilization's id is its index.
 - Per Civilization: Settlement position, `citizens`, `plots`, whether it is Watched, whether an AI Ruler leads it.
 - Per Citizen: position, Job, task, what it carries, destination, the Plot it works on, the holder it fetches from or stores into.
-- Per Plot: its Plot kind (a pointer into the Plot kind catalogue), position, clearing labour, wood delivered, build labour, and for a kind with a capacity its Stock per Goods id.
+- Per Plot: its Plot kind (a pointer into the Plot kind catalogue), position, clearing labour, Goods delivered per Goods id, build labour, and for a kind with a capacity its Stock per Goods id.
 - `watchers`: the last complete set of player positions.
 
 Ids are vector indexes everywhere: Civilization id, Citizen id, Plot id, Goods id. Nothing is ever removed, so ids stay stable.
 
 ### Where the rules live today
 
-Plot kind facts (footprint, clearing labour, build labour, wood needed, Stock capacity) come from `plots.txt`; a kind's id is its line position. A kind with a capacity is a Stockpile; a kind with build labour is built. The engine finds the AI Ruler's house and the Caravan's Stockpile by the names `house` and `stockpile`. Other rule constants (Territory radius 4 cells, Watched distance 192 blocks) are `constexpr`s at the top of `simulation.cpp`. Jobs and tasks are integer `#define`s in the header, switched on in `advance_citizen` and `choose_task`.
+Plot kind facts (footprint, clearing labour, build labour, Goods needed per Goods id, Stock capacity) come from `plots.txt`; a kind's id is its line position. A kind with a capacity is a Stockpile; a kind with build labour is built once Workers have fetched every Goods it needs from Stockpiles. The engine finds the AI Ruler's house and the Caravan's Stockpile by the names `house` and `stockpile`. Other rule constants (Territory radius 4 cells, Watched distance 192 blocks) are `constexpr`s at the top of `simulation.cpp`. Jobs and tasks are integer `#define`s in the header, switched on in `advance_citizen` and `choose_task`.
 
 ## The seam: one exchange per server tick
 
@@ -231,7 +231,7 @@ An outbound kind with no receiver stops the server on first arrival, so steps 6 
 
 - **New refusal or notice reason.** `#define` in the header, constant in `Engine.java`, a case in `RulerNotices`. Its `default` throws, so an unmapped reason fails loudly.
 - **New Job or task.** `#define` in the header and `Engine.java`; cases in `advance_citizen`, `choose_task` or `set_job_citizens`; the save ranges; names in `DebugCommands`.
-- **New Plot kind.** A line in `engine/data/plots.txt` (and `engine/harness/data/plots.txt` if a scenario needs it). It can only need wood until Goods delivery is generalized. Existing saves are refused once the catalogue differs. The mod clears its footprint as is; a kind that is built from blocks also needs its block shape in `materialize/Plots`.
+- **New Plot kind.** A line in `engine/data/plots.txt` (and `engine/harness/data/plots.txt` if a scenario needs it). It may need any Goods in the catalogue. Existing saves are refused once the catalogue differs. The mod clears its footprint as is; a kind that is built from blocks also needs its block shape in `materialize/Plots`.
 - **New Goods.** A line in `engine/data/goods.txt`; its id is its line position. Add it to `engine/harness/data/goods.txt` too. Existing saves are refused once the catalogue differs.
 - **New Land fact.** A field in `civsim_land_cell_message` on both sides, filled in `WorldGenerationLand.untouchedCell`, stored in `LandCell`, saved and loaded.
 
@@ -249,7 +249,7 @@ The boundary scales well; the rules layer and the hand-kept mirrors are where th
 | Observation | Where | Bites when |
 | --- | --- | --- |
 | All rules and all state sit in one class and one 990-line file | `simulation.cpp` | Every new system adds cases to the same `advance_citizen` and `choose_task` switches and fields to the same structs |
-| Tasks and Plots name wood directly (`CARRYING_WOOD_TO_STOCKPILE`, `wood_delivered`, `wood_required`) | Header, `simulation.cpp`, `civsim_plot_message` | A second building or a second Goods needs its own tasks and fields, or a general "deliver Goods to Plot" |
+| `civsim_plot_message` carries Goods delivered and required as totals over all Goods; a short Goods stalls with `TOO_FEW_GOODS` unless it is wood and trees can cover it | `plot_message_of`, `stall_reason_of` | A screen that shows which Goods a Plot still needs; a second gathered Goods |
 | Rule numbers are `constexpr`; only Goods names and the Caravan are data | Top of `simulation.cpp` | Balancing, or a building list longer than house and Stockpile |
 | The contract is written twice by hand, about seven edits per message | `civsim_engine.h` and `Engine.java` | Load checks the version and struct sizes only; swapped fields of equal size, or a mismatched enum value, pass unnoticed |
 | Trees per Land cell are a biome estimate; the mod may find fewer real trees to remove than the engine harvested | `WorldGenerationLand`, `HarvestedTrees` | Any resource a player can count in the world |
@@ -265,7 +265,7 @@ Glossary terms with no code yet: Need, Farm, Soldier, Research Path, Satellite, 
 
 ## Keeping this document current
 
-This page describes the code after Plot kinds moved to `plots.txt`: interface version 14, save format version 4. Update it in the same change that makes it wrong.
+This page describes the code after Goods delivery to Plots was generalized: interface version 15, save format version 5. Update it in the same change that makes it wrong.
 
 | When this changes | Update |
 | --- | --- |

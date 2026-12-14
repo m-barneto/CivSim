@@ -290,7 +290,7 @@ struct CivilizationReport {
     int32_t wood_delivered_to_plots() const {
         int32_t wood_delivered = 0;
         for (const civsim_plot_message& plot : plots) {
-            wood_delivered += plot.wood_delivered;
+            wood_delivered += plot.goods_delivered;
         }
         return wood_delivered;
     }
@@ -602,22 +602,22 @@ void placed_plot_becomes_a_finished_house_and_its_wood_is_consumed() {
         require(report.plots.size() == 3, "the Civilization does not have exactly its two Stockpiles and the house");
         const civsim_plot_message& plot = report.house();
         bool house_is_finished = plot.labour_done == plot.labour_required;
-        if (plot.wood_delivered != last_printed_wood_delivered || house_is_finished) {
-            last_printed_wood_delivered = plot.wood_delivered;
+        if (plot.goods_delivered != last_printed_wood_delivered || house_is_finished) {
+            last_printed_wood_delivered = plot.goods_delivered;
             std::printf("house Plot at (%d, %d): wood %d of %d, labour %d of %d, stored wood %d\n", plot.x, plot.z,
-                plot.wood_delivered, plot.wood_required, plot.labour_done, plot.labour_required,
+                plot.goods_delivered, plot.goods_required, plot.labour_done, plot.labour_required,
                 report.stockpiles_hold(WOOD_GOODS_ID));
         }
         require(plot.stall_reason == CIVSIM_STALL_NONE, "the house stalled on Land that has enough trees");
-        require(plot.labour_done == 0 || plot.wood_delivered == plot.wood_required,
+        require(plot.labour_done == 0 || plot.goods_delivered == plot.goods_required,
             "Citizens built before all the wood was at the Plot");
         if (house_is_finished) {
             int32_t felled_trees = untouched_trees - report.civilization.land_trees;
             int32_t wood_left = report.wood_held_or_carried();
             std::printf("house finished: Caravan wood %d + felled trees %d - wood left %d = %d consumed\n",
                 CARAVAN_WOOD, felled_trees, wood_left, CARAVAN_WOOD + felled_trees - wood_left);
-            require(plot.wood_required > CARAVAN_WOOD, "the house needed no gathered wood, so the test proved less");
-            require(CARAVAN_WOOD + felled_trees - wood_left == plot.wood_required,
+            require(plot.goods_required > CARAVAN_WOOD, "the house needed no gathered wood, so the test proved less");
+            require(CARAVAN_WOOD + felled_trees - wood_left == plot.goods_required,
                 "the wood the house required was not consumed");
             break;
         }
@@ -637,7 +637,7 @@ void house_on_land_without_trees_is_never_finished_and_says_why() {
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, HOUSE_PLOT_KIND});
 
-    for (int64_t step = 0; host.observe_after_step_while_paused(civilization_id).house().wood_delivered < CARAVAN_WOOD;
+    for (int64_t step = 0; host.observe_after_step_while_paused(civilization_id).house().goods_delivered < CARAVAN_WOOD;
             ++step) {
         require(step < STEPS_A_PAUSED_TEST_WAITS, "the Caravan's wood did not reach the Plot within the steps waited");
     }
@@ -647,13 +647,13 @@ void house_on_land_without_trees_is_never_finished_and_says_why() {
     const civsim_plot_message& plot = report.house();
     std::printf("%lld steps after the Caravan's wood reached the Plot: wood %d of %d, labour %d of %d, "
         "stored wood %d, trees on the Land %d, stall reason %d\n",
-        static_cast<long long>(steps_to_keep_waiting), plot.wood_delivered, plot.wood_required, plot.labour_done,
+        static_cast<long long>(steps_to_keep_waiting), plot.goods_delivered, plot.goods_required, plot.labour_done,
         plot.labour_required, report.stockpiles_hold(WOOD_GOODS_ID), report.civilization.land_trees, plot.stall_reason);
     report.print_citizens();
-    require(plot.wood_required * 100 < steps_to_keep_waiting && plot.labour_required * 100 < steps_to_keep_waiting,
+    require(plot.goods_required * 100 < steps_to_keep_waiting && plot.labour_required * 100 < steps_to_keep_waiting,
         "the wait was too short to call the house never finished");
     require(plot.labour_done < plot.labour_required, "the house was finished without the wood it requires");
-    require(plot.wood_delivered == CARAVAN_WOOD, "the Plot holds wood that neither the Caravan nor the Land had");
+    require(plot.goods_delivered == CARAVAN_WOOD, "the Plot holds wood that neither the Caravan nor the Land had");
     require(plot.stall_reason == CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES,
         "the Plot does not say that the Land has too few trees");
 
@@ -749,10 +749,10 @@ void ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders() {
             "the AI Ruler did not mark exactly a house beside the Stockpile the Caravan became");
         const civsim_plot_message& plot = report.house();
         bool house_is_finished = plot.labour_done == plot.labour_required;
-        if (plot.wood_delivered != last_printed_wood_delivered || house_is_finished) {
-            last_printed_wood_delivered = plot.wood_delivered;
+        if (plot.goods_delivered != last_printed_wood_delivered || house_is_finished) {
+            last_printed_wood_delivered = plot.goods_delivered;
             std::printf("house Plot the AI Ruler marked at (%d, %d): wood %d of %d, labour %d of %d, stored wood %d\n",
-                plot.x, plot.z, plot.wood_delivered, plot.wood_required, plot.labour_done, plot.labour_required,
+                plot.x, plot.z, plot.goods_delivered, plot.goods_required, plot.labour_done, plot.labour_required,
                 report.stockpiles_hold(WOOD_GOODS_ID));
         }
         require(plot.stall_reason == CIVSIM_STALL_NONE, "the AI Ruler's house stalled on Land that has enough trees");
@@ -763,7 +763,7 @@ void ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders() {
                 wood_gatherers += citizen.job == CIVSIM_JOB_GATHER_WOOD ? 1 : 0;
             }
             require(wood_gatherers > 0, "the AI Ruler set no Citizens to gather wood");
-            require(plot.wood_required > CARAVAN_WOOD, "the house needed no gathered wood, so the test proved less");
+            require(plot.goods_required > CARAVAN_WOOD, "the house needed no gathered wood, so the test proved less");
             break;
         }
     }
@@ -868,11 +868,11 @@ void house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the
         const civsim_plot_message& plot = report.house();
         if (!is_cleared(plot)) {
             saw_clearing_under_way = saw_clearing_under_way || plot.clearing_labour_done > 0;
-            require(plot.wood_delivered == 0 && plot.labour_done == 0,
+            require(plot.goods_delivered == 0 && plot.labour_done == 0,
                 "the Plot received wood or build labour before it was Cleared");
             for (const civsim_citizen_message& citizen : report.citizens) {
-                require(citizen.task != CIVSIM_TASK_WALKING_TO_FETCH_WOOD
-                        && citizen.task != CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
+                require(citizen.task != CIVSIM_TASK_WALKING_TO_FETCH_GOODS
+                        && citizen.task != CIVSIM_TASK_CARRYING_GOODS_TO_PLOT
                         && citizen.task != CIVSIM_TASK_WALKING_TO_PLOT && citizen.task != CIVSIM_TASK_BUILDING,
                     "a Citizen fetched wood for or built on the Plot before it was Cleared");
             }
@@ -885,12 +885,12 @@ void house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the
         if (is_cleared(plot) && !was_cleared) {
             was_cleared = true;
             std::printf("Plot at (%d, %d) Cleared after %d labour: wood %d of %d, labour %d of %d\n", plot.x, plot.z,
-                plot.clearing_labour_required, plot.wood_delivered, plot.wood_required, plot.labour_done,
+                plot.clearing_labour_required, plot.goods_delivered, plot.goods_required, plot.labour_done,
                 plot.labour_required);
             report.print_citizens();
         }
         if (plot.labour_done == plot.labour_required) {
-            std::printf("house finished: wood %d of %d, labour %d of %d\n", plot.wood_delivered, plot.wood_required,
+            std::printf("house finished: wood %d of %d, labour %d of %d\n", plot.goods_delivered, plot.goods_required,
                 plot.labour_done, plot.labour_required);
             require(saw_clearing_under_way, "Clearing was never seen under way, so the test proved less");
             break;
@@ -1044,7 +1044,7 @@ void saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_
     };
     auto is_walking = [](const civsim_citizen_message& citizen) {
         return citizen.task == CIVSIM_TASK_WALKING_TO_TREES || citizen.task == CIVSIM_TASK_CARRYING_WOOD_TO_STOCKPILE
-            || citizen.task == CIVSIM_TASK_WALKING_TO_FETCH_WOOD || citizen.task == CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
+            || citizen.task == CIVSIM_TASK_WALKING_TO_FETCH_GOODS || citizen.task == CIVSIM_TASK_CARRYING_GOODS_TO_PLOT
             || citizen.task == CIVSIM_TASK_WALKING_TO_PLOT || citizen.task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT;
     };
     auto is_felling = [](const civsim_citizen_message& citizen) { return citizen.task == CIVSIM_TASK_FELLING_TREE; };
@@ -1121,8 +1121,8 @@ void saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_
         require(step < STEPS_A_PAUSED_TEST_WAITS, "the house was not finished after loading within the steps waited");
         const civsim_plot_message plot = after_loading.observe_after_step_while_paused(civilization_id).house();
         if (plot.labour_done == plot.labour_required) {
-            std::printf("house finished after loading: wood %d of %d, labour %d of %d\n", plot.wood_delivered,
-                plot.wood_required, plot.labour_done, plot.labour_required);
+            std::printf("house finished after loading: wood %d of %d, labour %d of %d\n", plot.goods_delivered,
+                plot.goods_required, plot.labour_done, plot.labour_required);
             break;
         }
     }

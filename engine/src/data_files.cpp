@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 
@@ -59,7 +60,7 @@ int32_t parse_offset(const std::filesystem::path& file_path, const DataLine& dat
 PlotKind read_plot_kind(const std::filesystem::path& file_path, const DataLine& data_line,
         const GoodsCatalogue& goods, int32_t plot_kind_id) {
     const std::vector<std::string>& words = data_line.words;
-    PlotKind plot_kind{plot_kind_id, words[0], {}, 0, 0, 0, 0};
+    PlotKind plot_kind{plot_kind_id, words[0], {}, 0, 0, std::vector<int32_t>(goods.goods_names.size(), 0), 0};
     bool has_footprint = false;
     auto word_after = [&](size_t& index) -> const std::string& {
         if (++index >= words.size()) {
@@ -83,17 +84,15 @@ PlotKind read_plot_kind(const std::filesystem::path& file_path, const DataLine& 
             plot_kind.stock_capacity = parse_amount(file_path, data_line, word_after(index));
         } else if (keyword == "needs") {
             const std::string& goods_name = word_after(index);
-            if (goods_name != "wood") {
-                fail_at(file_path, data_line, "only wood can be needed by a Plot kind, not '" + goods_name + "'");
-            }
             if (!goods.contains(goods_name)) {
                 fail_at(file_path, data_line, "Goods '" + goods_name + "' is not in the Goods catalogue "
                     + goods.file_path.string());
             }
-            plot_kind.wood_needed = parse_amount(file_path, data_line, word_after(index));
+            plot_kind.goods_needed_by_goods_id[goods.id_of(goods_name)] =
+                parse_amount(file_path, data_line, word_after(index));
         } else {
             fail_at(file_path, data_line, "expected 'footprint <west> <east> <north> <south>', 'clearing <labour>', "
-                "'labour <labour>', 'capacity <amount>' or 'needs wood <amount>', got '" + keyword + "'");
+                "'labour <labour>', 'capacity <amount>' or 'needs <goods> <amount>', got '" + keyword + "'");
         }
     }
     if (!has_footprint || plot_kind.footprint.west_x > plot_kind.footprint.east_x
@@ -104,8 +103,9 @@ PlotKind read_plot_kind(const std::filesystem::path& file_path, const DataLine& 
     if (plot_kind.clearing_labour == 0) {
         fail_at(file_path, data_line, "Plot kind '" + plot_kind.name + "' needs 'clearing <labour>' above 0");
     }
-    if (plot_kind.wood_needed > 0 && plot_kind.build_labour == 0) {
-        fail_at(file_path, data_line, "Plot kind '" + plot_kind.name + "' needs wood but no 'labour <labour>'");
+    const std::vector<int32_t>& goods_needed = plot_kind.goods_needed_by_goods_id;
+    if (std::accumulate(goods_needed.begin(), goods_needed.end(), 0) > 0 && plot_kind.build_labour == 0) {
+        fail_at(file_path, data_line, "Plot kind '" + plot_kind.name + "' needs Goods but no 'labour <labour>'");
     }
     return plot_kind;
 }

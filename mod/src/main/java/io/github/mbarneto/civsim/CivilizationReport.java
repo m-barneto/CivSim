@@ -22,7 +22,7 @@ public record CivilizationReport(
         }
     }
 
-    public record Plot(int plotId, int kind, int x, int z, int woodDelivered, int woodRequired, int labourDone,
+    public record Plot(int plotId, int kind, int x, int z, int goodsDelivered, int goodsRequired, int labourDone,
             int labourRequired, int stallReason, int clearingLabourDone, int clearingLabourRequired,
             int stockCapacity) {
 

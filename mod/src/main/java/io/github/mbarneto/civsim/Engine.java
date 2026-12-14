@@ -47,8 +47,8 @@ public final class Engine {
     public static final int TASK_WALKING_TO_TREES = 1;
     public static final int TASK_FELLING_TREE = 2;
     public static final int TASK_CARRYING_WOOD_TO_STOCKPILE = 3;
-    public static final int TASK_WALKING_TO_FETCH_WOOD = 4;
-    public static final int TASK_CARRYING_WOOD_TO_PLOT = 5;
+    public static final int TASK_WALKING_TO_FETCH_GOODS = 4;
+    public static final int TASK_CARRYING_GOODS_TO_PLOT = 5;
     public static final int TASK_WALKING_TO_PLOT = 6;
     public static final int TASK_BUILDING = 7;
     public static final int TASK_WALKING_TO_CLEAR_PLOT = 8;
@@ -56,6 +56,7 @@ public final class Engine {
 
     public static final int STALL_NONE = 0;
     public static final int STALL_LAND_HAS_TOO_FEW_TREES = 1;
+    public static final int STALL_TOO_FEW_GOODS = 2;
 
     public static final int TOLD_NOWHERE_TO_STORE = 1;
 
@@ -133,8 +134,8 @@ public final class Engine {
             ValueLayout.JAVA_INT.withName("plot_id"),
             ValueLayout.JAVA_INT.withName("x"),
             ValueLayout.JAVA_INT.withName("z"),
-            ValueLayout.JAVA_INT.withName("wood_delivered"),
-            ValueLayout.JAVA_INT.withName("wood_required"),
+            ValueLayout.JAVA_INT.withName("goods_delivered"),
+            ValueLayout.JAVA_INT.withName("goods_required"),
             ValueLayout.JAVA_INT.withName("labour_done"),
             ValueLayout.JAVA_INT.withName("labour_required"),
             ValueLayout.JAVA_INT.withName("stall_reason"),
@@ -173,7 +174,7 @@ public final class Engine {
             ValueLayout.ADDRESS.withName("data_directory_utf8"),
             ValueLayout.ADDRESS.withName("save_file_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 14;
+    private static final int EXPECTED_INTERFACE_VERSION = 15;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";

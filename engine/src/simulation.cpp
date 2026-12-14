@@ -245,7 +245,7 @@ void request_land_of(const Civilization& civilization, MessageBatch& outbound) {
 }
 
 bool works_on_a_plot(int32_t task) {
-    return task == CIVSIM_TASK_WALKING_TO_FETCH_WOOD || task == CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
+    return task == CIVSIM_TASK_WALKING_TO_FETCH_GOODS || task == CIVSIM_TASK_CARRYING_GOODS_TO_PLOT
         || task == CIVSIM_TASK_WALKING_TO_PLOT || task == CIVSIM_TASK_BUILDING
         || task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT || task == CIVSIM_TASK_CLEARING_PLOT;
 }
@@ -266,9 +266,13 @@ Plot read_plot(SaveFileReader& reader, const PlotKindCatalogue& plot_kinds, int3
         reader.read_int32("x", LOWEST_INT32, HIGHEST_INT32),
         reader.read_int32("z", LOWEST_INT32, HIGHEST_INT32),
         reader.read_int32("clearing_labour_done", 0, kind.clearing_labour),
-        reader.read_int32("wood_delivered", 0, kind.wood_needed),
         reader.read_int32("labour_done", 0, kind.build_labour),
+        {},
         {}};
+    for (int32_t goods_id = 0; goods_id < goods_count; ++goods_id) {
+        plot.goods_delivered_by_goods_id.push_back(
+            reader.read_int32("goods_delivered", 0, kind.goods_needed_by_goods_id[goods_id]));
+    }
     if (kind.holds_stock()) {
         for (int32_t goods_id = 0; goods_id < goods_count; ++goods_id) {
             plot.stock_by_goods_id.push_back(reader.read_int32("stock", 0, kind.stock_capacity));
@@ -301,7 +305,7 @@ Citizen read_citizen(SaveFileReader& reader, const std::vector<Plot>& plots, int
     if (reserves_room_in_holder(citizen.task) && !is_stockpile_id(plots, citizen.holder)) {
         reader.fail("a Citizen stores into Plot " + std::to_string(citizen.holder) + ", which is not a Stockpile");
     }
-    if (citizen.task == CIVSIM_TASK_WALKING_TO_FETCH_WOOD && !is_stockpile_id(plots, citizen.holder)) {
+    if (citizen.task == CIVSIM_TASK_WALKING_TO_FETCH_GOODS && !is_stockpile_id(plots, citizen.holder)) {
         reader.fail("a Citizen fetches from Plot " + std::to_string(citizen.holder) + ", which is not a Stockpile");
     }
     if ((citizen.carried_goods_id == CIVSIM_GOODS_NONE) != (citizen.carried_amount == 0)) {
@@ -411,8 +415,10 @@ void Simulation::save_state(SaveFileWriter& writer) const {
             writer.write_integer("x", plot.x);
             writer.write_integer("z", plot.z);
             writer.write_integer("clearing_labour_done", plot.clearing_labour_done);
-            writer.write_integer("wood_delivered", plot.wood_delivered);
             writer.write_integer("labour_done", plot.labour_done);
+            for (int32_t amount : plot.goods_delivered_by_goods_id) {
+                writer.write_integer("goods_delivered", amount);
+            }
             for (int32_t amount : plot.stock_by_goods_id) {
                 writer.write_integer("stock", amount);
             }
@@ -502,7 +508,8 @@ void Simulation::found_civilization(const civsim_found_civilization_message& ord
     civilization.citizens.assign(static_cast<size_t>(caravan.settler_count),
         Citizen{settlement_position(civilization)});
     civilization.plots.push_back(Plot{&caravan_stockpile_kind, order.x, order.z,
-        caravan_stockpile_kind.clearing_labour, 0, 0, caravan.goods_amounts_by_goods_id});
+        caravan_stockpile_kind.clearing_labour, 0, std::vector<int32_t>(catalogue.goods_names.size(), 0),
+        caravan.goods_amounts_by_goods_id});
     civilizations.push_back(civilization);
     int32_t civilization_id = civilization_count() - 1;
     if (civilization.is_led_by_ai_ruler) {
@@ -555,7 +562,8 @@ void Simulation::place_plot(const civsim_place_plot_message& order, MessageBatch
     if (!plot_kinds.contains(order.kind)) {
         return refuse(CIVSIM_REFUSAL_UNKNOWN_PLOT_KIND);
     }
-    Plot plot{&plot_kinds.plot_kinds[order.kind], order.x, order.z};
+    Plot plot{&plot_kinds.plot_kinds[order.kind], order.x, order.z, 0, 0,
+        std::vector<int32_t>(catalogue.goods_names.size(), 0), {}};
     GroundBounds plot_bounds = bounds_of(plot);
     if (!lies_within(plot_bounds, territory_bounds_of(civilizations[order.civilization_id]))) {
         return refuse(CIVSIM_REFUSAL_PLOT_OUTSIDE_TERRITORY);
@@ -717,7 +725,8 @@ civsim_plot_message Simulation::plot_message_of(
     const Plot& plot = civilization.plots[plot_id];
     return civsim_plot_message{
         civilization_id, plot_id, plot.x, plot.z,
-        plot.wood_delivered, plot.kind->wood_needed, plot.labour_done, plot.kind->build_labour,
+        total_of(plot.goods_delivered_by_goods_id), total_of(plot.kind->goods_needed_by_goods_id),
+        plot.labour_done, plot.kind->build_labour,
         stall_reason_of(civilization, plot, survey),
         plot.kind->id, plot.clearing_labour_done, plot.kind->clearing_labour,
         plot.kind->stock_capacity, 0};
@@ -767,15 +776,17 @@ std::optional<Position> Simulation::nearest_trees(const Civilization& civilizati
     return nearest;
 }
 
-int32_t Simulation::wood_still_to_fetch_for(const Civilization& civilization, int32_t plot_id) const {
+int32_t Simulation::goods_still_to_fetch_for(
+        const Civilization& civilization, int32_t plot_id, int32_t goods_id) const {
     const Plot& plot = civilization.plots[plot_id];
-    int32_t wood_still_to_fetch = plot.kind->wood_needed - plot.wood_delivered;
+    int32_t still_to_fetch = plot.kind->goods_needed_by_goods_id[goods_id] - plot.goods_delivered_by_goods_id[goods_id];
     for (const Citizen& citizen : civilization.citizens) {
-        if (citizen.task == CIVSIM_TASK_CARRYING_WOOD_TO_PLOT && citizen.plot_id == plot_id) {
-            wood_still_to_fetch -= citizen.carried_amount;
+        if (citizen.task == CIVSIM_TASK_CARRYING_GOODS_TO_PLOT && citizen.plot_id == plot_id
+                && citizen.carried_goods_id == goods_id) {
+            still_to_fetch -= citizen.carried_amount;
         }
     }
-    return wood_still_to_fetch;
+    return still_to_fetch;
 }
 
 int32_t Simulation::stall_reason_of(
@@ -783,20 +794,23 @@ int32_t Simulation::stall_reason_of(
     if (!is_unfinished_building(plot) || !survey.is_complete) {
         return CIVSIM_STALL_NONE;
     }
-    int32_t wood_within_reach = survey.trees;
-    for (const Plot& marked_plot : civilization.plots) {
-        if (marked_plot.kind->holds_stock()) {
-            wood_within_reach += marked_plot.stock_by_goods_id[wood_goods_id];
+    for (int32_t goods_id = 0; goods_id < static_cast<int32_t>(catalogue.goods_names.size()); ++goods_id) {
+        int32_t within_reach = goods_id == wood_goods_id ? survey.trees : 0;
+        for (const Plot& marked_plot : civilization.plots) {
+            if (marked_plot.kind->holds_stock()) {
+                within_reach += marked_plot.stock_by_goods_id[goods_id];
+            }
+        }
+        for (const Citizen& citizen : civilization.citizens) {
+            if (citizen.carried_goods_id == goods_id) {
+                within_reach += citizen.carried_amount;
+            }
+        }
+        if (plot.kind->goods_needed_by_goods_id[goods_id] - plot.goods_delivered_by_goods_id[goods_id] > within_reach) {
+            return goods_id == wood_goods_id ? CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES : CIVSIM_STALL_TOO_FEW_GOODS;
         }
     }
-    for (const Citizen& citizen : civilization.citizens) {
-        if (citizen.carried_goods_id == wood_goods_id) {
-            wood_within_reach += citizen.carried_amount;
-        }
-    }
-    return plot.kind->wood_needed - plot.wood_delivered > wood_within_reach
-        ? CIVSIM_STALL_LAND_HAS_TOO_FEW_TREES
-        : CIVSIM_STALL_NONE;
+    return CIVSIM_STALL_NONE;
 }
 
 void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
@@ -831,21 +845,24 @@ void Simulation::advance_citizen(Civilization& civilization, Citizen& citizen) {
                 citizen.task = CIVSIM_TASK_IDLE;
             }
             break;
-        case CIVSIM_TASK_WALKING_TO_FETCH_WOOD:
+        case CIVSIM_TASK_WALKING_TO_FETCH_GOODS:
             if (has_reached_destination(citizen, civilization.is_watched)) {
                 std::vector<int32_t>& held_goods = civilization.plots[citizen.holder].stock_by_goods_id;
-                if (held_goods[wood_goods_id] > 0 && wood_still_to_fetch_for(civilization, citizen.plot_id) > 0) {
-                    take_one_from(held_goods, wood_goods_id, citizen);
-                    set_out(citizen, CIVSIM_TASK_CARRYING_WOOD_TO_PLOT,
-                        plot_position(civilization.plots[citizen.plot_id]));
-                } else {
-                    citizen.task = CIVSIM_TASK_IDLE;
+                citizen.task = CIVSIM_TASK_IDLE;
+                for (int32_t goods_id = 0; goods_id < static_cast<int32_t>(held_goods.size()); ++goods_id) {
+                    if (held_goods[goods_id] > 0 && goods_still_to_fetch_for(civilization, citizen.plot_id, goods_id) > 0) {
+                        take_one_from(held_goods, goods_id, citizen);
+                        set_out(citizen, CIVSIM_TASK_CARRYING_GOODS_TO_PLOT,
+                            plot_position(civilization.plots[citizen.plot_id]));
+                        break;
+                    }
                 }
             }
             break;
-        case CIVSIM_TASK_CARRYING_WOOD_TO_PLOT:
+        case CIVSIM_TASK_CARRYING_GOODS_TO_PLOT:
             if (has_reached_destination(citizen, civilization.is_watched)) {
-                civilization.plots[citizen.plot_id].wood_delivered += citizen.carried_amount;
+                Plot& plot = civilization.plots[citizen.plot_id];
+                plot.goods_delivered_by_goods_id[citizen.carried_goods_id] += citizen.carried_amount;
                 stop_carrying(citizen);
                 citizen.task = CIVSIM_TASK_IDLE;
             }
@@ -906,16 +923,19 @@ void Simulation::choose_task(const Civilization& civilization, Citizen& citizen)
         if (!is_unfinished_building(plot)) {
             continue;
         }
-        if (plot.wood_delivered == plot.kind->wood_needed) {
+        if (plot.goods_delivered_by_goods_id == plot.kind->goods_needed_by_goods_id) {
             citizen.plot_id = plot_id;
             set_out(citizen, CIVSIM_TASK_WALKING_TO_PLOT, plot_position(plot));
             return;
         }
-        if (wood_still_to_fetch_for(civilization, plot_id) > 0) {
-            if (std::optional<int32_t> holder = nearest_holder_of(civilization, wood_goods_id, citizen.position)) {
+        for (int32_t goods_id = 0; goods_id < static_cast<int32_t>(catalogue.goods_names.size()); ++goods_id) {
+            if (goods_still_to_fetch_for(civilization, plot_id, goods_id) == 0) {
+                continue;
+            }
+            if (std::optional<int32_t> holder = nearest_holder_of(civilization, goods_id, citizen.position)) {
                 citizen.plot_id = plot_id;
                 citizen.holder = *holder;
-                set_out(citizen, CIVSIM_TASK_WALKING_TO_FETCH_WOOD, plot_position(civilization.plots[*holder]));
+                set_out(citizen, CIVSIM_TASK_WALKING_TO_FETCH_GOODS, plot_position(civilization.plots[*holder]));
                 return;
             }
         }
