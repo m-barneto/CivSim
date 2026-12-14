@@ -21,6 +21,7 @@ public final class CivSim {
     private static EngineExchange exchange;
     private static Civilizations civilizations;
     private static GoodsCatalogue goodsCatalogue;
+    private static PlotKinds plotKinds;
 
     public CivSim() {
         Module module = getClass().getModule();
@@ -49,6 +50,7 @@ public final class CivSim {
         TwoRivalsScenario.registerIfRequested();
 
         goodsCatalogue = GoodsCatalogue.read(Engine.dataDirectory());
+        plotKinds = PlotKinds.read(Engine.dataDirectory());
     }
 
     public static EngineExchange exchange() {
@@ -61,5 +63,9 @@ public final class CivSim {
 
     public static GoodsCatalogue goodsCatalogue() {
         return goodsCatalogue;
+    }
+
+    public static PlotKinds plotKinds() {
+        return plotKinds;
     }
 }

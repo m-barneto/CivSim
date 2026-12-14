@@ -3,8 +3,10 @@ package io.github.mbarneto.civsim.materialize;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.mbarneto.civsim.CivSim;
 import io.github.mbarneto.civsim.Engine;
 import io.github.mbarneto.civsim.EngineExchange;
+import io.github.mbarneto.civsim.PlotKinds;
 import io.github.mbarneto.civsim.SavedRecords;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
@@ -49,20 +51,15 @@ public final class Plots {
         StructLayout layout = Engine.PLOT_MESSAGE_LAYOUT;
         PlotKey key = new PlotKey(Engine.getInt(plot, layout, "civilization_id"),
                 Engine.getInt(plot, layout, "plot_id"));
-        int plotKind = Engine.getInt(plot, layout, "kind");
-        PlotGround ground = switch (plotKind) {
-            case Engine.PLOT_KIND_HOUSE -> PlotGround.HOUSE;
-            case Engine.PLOT_KIND_STOCKPILE -> PlotGround.STOCKPILE;
-            default -> throw new IllegalStateException("CivSim engine reported Plot " + key.plotId()
-                    + " of Civilization " + key.civilizationId() + " of unknown kind " + plotKind);
-        };
+        PlotKinds.PlotKind plotKind = CivSim.plotKinds().kind(Engine.getInt(plot, layout, "kind"));
+        PlotGround ground = PlotGround.of(plotKind);
         int plotX = Engine.getInt(plot, layout, "x");
         int plotZ = Engine.getInt(plot, layout, "z");
         int clearedColumnCount = (int) ((long) ground.columnCount()
                 * Engine.getInt(plot, layout, "clearing_labour_done")
                 / Engine.getInt(plot, layout, "clearing_labour_required"));
         List<HouseShape.HouseBlock> blocks = HouseShape.BLOCKS_IN_BUILDING_ORDER;
-        int builtBlockCount = plotKind == Engine.PLOT_KIND_HOUSE
+        int builtBlockCount = plotKind.name().equals(PlotGround.HOUSE_KIND_NAME)
                 ? (int) ((long) blocks.size() * Engine.getInt(plot, layout, "labour_done")
                         / Engine.getInt(plot, layout, "labour_required"))
                 : 0;

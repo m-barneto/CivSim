@@ -49,7 +49,7 @@ foreach(harness_test
     slow_step_does_not_block_exchange
     stop_joins_the_thread_and_starting_twice_is_an_error
     paused_engine_keeps_its_day_and_resumes_without_catching_up
-    founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file
+    founding_yields_the_settlers_of_the_caravan_data_file_and_a_cleared_stockpile_holding_its_goods
     wood_gatherers_turn_the_trees_of_the_land_into_stored_wood
     placed_plot_becomes_a_finished_house_and_its_wood_is_consumed
     house_on_land_without_trees_is_never_finished_and_says_why
@@ -60,11 +60,8 @@ foreach(harness_test
     plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_out_a_later_order
     watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots
     saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_house
-    wood_gatherers_never_set_out_without_a_stockpile_and_the_ruler_is_told_there_is_nowhere_to_store
-    caravan_goods_end_up_in_the_first_cleared_stockpile_and_the_caravan_is_gone
     full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_the_nearer_one_with_room
-    house_is_built_from_caravan_wood_before_any_stockpile_exists_and_from_stockpile_wood_afterwards
-    goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_on_every_step
+    goods_are_conserved_across_stockpiles_plots_and_citizens_hands_on_every_step
 )
     add_test(NAME ${harness_test} COMMAND civsim_engine_harness ${harness_test})
 endforeach()

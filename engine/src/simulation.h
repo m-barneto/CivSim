@@ -38,13 +38,13 @@ struct Citizen {
     int32_t carried_amount = 0;
     Position destination{};
     int32_t plot_id = 0;
-    int32_t holder = CIVSIM_GOODS_HELD_BY_CARAVAN;
+    int32_t holder = 0;
     int32_t felling_steps_done = 0;
     int32_t steps_left_to_walk = 0;
 };
 
 struct Plot {
-    int32_t kind;
+    const PlotKind* kind;
     int32_t x;
     int32_t z;
     int32_t clearing_labour_done = 0;
@@ -56,7 +56,6 @@ struct Plot {
 struct Civilization {
     int32_t settlement_x;
     int32_t settlement_z;
-    std::vector<int32_t> caravan_goods_by_goods_id;
     std::vector<Citizen> citizens;
     std::vector<Plot> plots;
     bool is_watched = false;
@@ -76,6 +75,7 @@ struct ArrivingWatchers {
 class Simulation {
 public:
     explicit Simulation(const std::filesystem::path& data_directory);
+    Simulation(const Simulation&) = delete;
 
     void handle_inbound(int32_t kind, const uint8_t* payload, MessageBatch& outbound);
     void advance(MessageBatch& outbound);
@@ -113,8 +113,11 @@ private:
     void choose_task(const Civilization& civilization, Citizen& citizen) const;
 
     const GoodsCatalogue catalogue;
+    const PlotKindCatalogue plot_kinds;
     const Caravan caravan;
     const int32_t wood_goods_id;
+    const PlotKind& ai_ruler_house_kind;
+    const PlotKind& caravan_stockpile_kind;
 
     std::map<LandCellCoordinates, LandCell> land;
     std::vector<Civilization> civilizations;

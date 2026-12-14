@@ -1,0 +1,2 @@
+house     footprint -2 2 0 5   clearing 100  labour 200  needs wood 8
+stockpile footprint -2 2 -2 2  clearing 100  capacity 20

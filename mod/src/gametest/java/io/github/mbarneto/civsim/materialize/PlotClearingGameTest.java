@@ -63,7 +63,8 @@ public final class PlotClearingGameTest {
                 plot.getZ() + CENTRE_SOUTH);
         level.setBlock(flowerOutsideThePlot, Blocks.POPPY.defaultBlockState(), 3);
 
-        PlotClearing.clearPlot(level, PlotGround.HOUSE, plot.getX(), plot.getZ());
+        PlotClearing.clearPlot(level, PlotGround.of(CivSim.plotKinds().named(PlotGround.HOUSE_KIND_NAME)), plot.getX(),
+                plot.getZ());
 
         for (int east = WEST_EDGE; east <= EAST_EDGE; east++) {
             for (int south = NORTH_EDGE; south <= SOUTH_EDGE; south++) {

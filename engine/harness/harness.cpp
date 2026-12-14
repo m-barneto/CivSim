@@ -236,6 +236,8 @@ constexpr int32_t WOOD_GOODS_ID = 1;
 constexpr int32_t CARAVAN_SETTLERS = 4;
 constexpr int32_t CARAVAN_GRAIN = 7;
 constexpr int32_t CARAVAN_WOOD = 3;
+constexpr int32_t HOUSE_PLOT_KIND = 0;
+constexpr int32_t STOCKPILE_PLOT_KIND = 1;
 constexpr nanoseconds FAST_STEP = std::chrono::microseconds(10);
 constexpr int64_t STEPS_A_PAUSED_TEST_WAITS = 100000;
 
@@ -255,20 +257,10 @@ struct CivilizationReport {
             && static_cast<int32_t>(plots.size()) == civilization.plot_count;
     }
 
-    int32_t caravan_holds(int32_t goods_id) const {
-        int32_t held = 0;
-        for (const civsim_goods_stock_message& goods_stock : goods_stocks) {
-            if (goods_stock.held_by == CIVSIM_GOODS_HELD_BY_CARAVAN && goods_stock.goods_id == goods_id) {
-                held += goods_stock.amount;
-            }
-        }
-        return held;
-    }
-
     int32_t stockpiles_hold(int32_t goods_id) const {
         int32_t held = 0;
         for (const civsim_goods_stock_message& goods_stock : goods_stocks) {
-            if (goods_stock.held_by != CIVSIM_GOODS_HELD_BY_CARAVAN && goods_stock.goods_id == goods_id) {
+            if (goods_stock.goods_id == goods_id) {
                 held += goods_stock.amount;
             }
         }
@@ -283,12 +275,6 @@ struct CivilizationReport {
             }
         }
         return held;
-    }
-
-    bool caravan_is_gone() const {
-        return std::none_of(goods_stocks.begin(), goods_stocks.end(), [](const civsim_goods_stock_message& goods_stock) {
-            return goods_stock.held_by == CIVSIM_GOODS_HELD_BY_CARAVAN;
-        });
     }
 
     int32_t carried(int32_t goods_id) const {
@@ -310,19 +296,14 @@ struct CivilizationReport {
     }
 
     int32_t wood_held_or_carried() const {
-        return caravan_holds(WOOD_GOODS_ID) + stockpiles_hold(WOOD_GOODS_ID) + carried(WOOD_GOODS_ID);
+        return stockpiles_hold(WOOD_GOODS_ID) + carried(WOOD_GOODS_ID);
     }
 
     const civsim_plot_message& house() const {
         auto house = std::find_if(plots.begin(), plots.end(),
-            [](const civsim_plot_message& plot) { return plot.kind == CIVSIM_PLOT_KIND_HOUSE; });
+            [](const civsim_plot_message& plot) { return plot.kind == HOUSE_PLOT_KIND; });
         require(house != plots.end(), "the Civilization has no house Plot");
         return *house;
-    }
-
-    bool any_citizen_is(int32_t task) const {
-        return std::any_of(citizens.begin(), citizens.end(),
-            [task](const civsim_citizen_message& citizen) { return citizen.task == task; });
     }
 
     void print_citizens() const {
@@ -334,8 +315,7 @@ struct CivilizationReport {
 
     void print_goods_stocks() const {
         for (const civsim_goods_stock_message& goods_stock : goods_stocks) {
-            std::printf("  %s %d holds %d of Goods %d\n",
-                goods_stock.held_by == CIVSIM_GOODS_HELD_BY_CARAVAN ? "Caravan" : "Stockpile Plot",
+            std::printf("  Stockpile Plot %d holds %d of Goods %d\n",
                 goods_stock.held_by, goods_stock.amount, goods_stock.goods_id);
         }
     }
@@ -526,7 +506,7 @@ struct Host {
     }
 };
 
-void founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file() {
+void founding_yields_the_settlers_of_the_caravan_data_file_and_a_cleared_stockpile_holding_its_goods() {
     constexpr int32_t start_site_x = 100;
     constexpr int32_t start_site_z = -40;
 
@@ -535,10 +515,10 @@ void founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_
     CivilizationReport founded = host.found_civilization_and_answer_its_land_request(start_site_x, start_site_z);
 
     std::printf("data files in %s\n", CIVSIM_HARNESS_DATA_DIRECTORY);
-    std::printf("Civilization %d founded with its Settlement at (%d, %d): %d Citizens, the Caravan holds %d grain, "
-        "%d wood\n", founded.civilization.civilization_id, founded.civilization.settlement_x,
-        founded.civilization.settlement_z, founded.civilization.citizen_count, founded.caravan_holds(GRAIN_GOODS_ID),
-        founded.caravan_holds(WOOD_GOODS_ID));
+    std::printf("Civilization %d founded with its Settlement at (%d, %d): %d Citizens, %d Plots\n",
+        founded.civilization.civilization_id, founded.civilization.settlement_x, founded.civilization.settlement_z,
+        founded.civilization.citizen_count, founded.civilization.plot_count);
+    founded.print_goods_stocks();
     founded.print_citizens();
 
     require(civsim_engine_civilization_count() == 1, "the engine does not count one Civilization");
@@ -546,10 +526,15 @@ void founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_
         "the Settlement is not at the coordinate the Civilization was founded at");
     require(founded.civilization.citizen_count == CARAVAN_SETTLERS,
         "the Civilization does not have the Settlers of the Caravan data file");
-    require(founded.civilization.goods_stock_count == 2, "the Caravan's Goods do not cover the Goods catalogue");
-    require(founded.caravan_holds(GRAIN_GOODS_ID) == CARAVAN_GRAIN
-            && founded.caravan_holds(WOOD_GOODS_ID) == CARAVAN_WOOD,
-        "the Caravan does not hold the Goods of the Caravan data file");
+    require(founded.plots.size() == 1, "the Caravan did not become exactly one Plot");
+    const civsim_plot_message& stockpile = founded.plots[0];
+    require(stockpile.kind == STOCKPILE_PLOT_KIND && stockpile.x == start_site_x && stockpile.z == start_site_z
+            && is_cleared(stockpile),
+        "the Caravan did not become a Cleared Stockpile at the Settlement");
+    require(founded.civilization.goods_stock_count == 2, "the Stockpile's Goods do not cover the Goods catalogue");
+    require(founded.stockpiles_hold(GRAIN_GOODS_ID) == CARAVAN_GRAIN
+            && founded.stockpiles_hold(WOOD_GOODS_ID) == CARAVAN_WOOD,
+        "the Stockpile does not hold the Goods of the Caravan data file");
     for (const civsim_citizen_message& citizen : founded.citizens) {
         require(citizen.x == start_site_x && citizen.z == start_site_z && citizen.task == CIVSIM_TASK_IDLE,
             "a Settler did not arrive idle at the Settlement");
@@ -570,7 +555,7 @@ void wood_gatherers_turn_the_trees_of_the_land_into_stored_wood() {
     host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, wood_gatherers, 0});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 110, -50, CIVSIM_PLOT_KIND_STOCKPILE});
+        civsim_place_plot_message{civilization_id, 110, -50, STOCKPILE_PLOT_KIND});
 
     int32_t last_printed_stored_wood = -1;
     for (int64_t step = 0;; ++step) {
@@ -580,14 +565,14 @@ void wood_gatherers_turn_the_trees_of_the_land_into_stored_wood() {
         int32_t gathered_wood = report.wood_held_or_carried() - CARAVAN_WOOD;
         if (report.stockpiles_hold(WOOD_GOODS_ID) != last_printed_stored_wood) {
             last_printed_stored_wood = report.stockpiles_hold(WOOD_GOODS_ID);
-            std::printf("wood in the Stockpile %d, with the Caravan %d (it brought %d), carried %d, trees on the Land "
-                "%d of %d\n", report.stockpiles_hold(WOOD_GOODS_ID), report.caravan_holds(WOOD_GOODS_ID),
-                CARAVAN_WOOD, report.carried(WOOD_GOODS_ID), report.civilization.land_trees, untouched_trees);
+            std::printf("wood in the Stockpiles %d (the Caravan brought %d), carried %d, trees on the Land %d of %d\n",
+                report.stockpiles_hold(WOOD_GOODS_ID), CARAVAN_WOOD, report.carried(WOOD_GOODS_ID),
+                report.civilization.land_trees, untouched_trees);
             report.print_citizens();
         }
         require(felled_trees == gathered_wood, "felled " + std::to_string(felled_trees)
             + " trees but gathered " + std::to_string(gathered_wood) + " wood");
-        if (report.civilization.land_trees == 0 && report.carried(WOOD_GOODS_ID) == 0 && report.caravan_is_gone()) {
+        if (report.civilization.land_trees == 0 && report.carried(WOOD_GOODS_ID) == 0) {
             require(report.stockpiles_hold(WOOD_GOODS_ID) == CARAVAN_WOOD + untouched_trees,
                 "the stored wood is not the Caravan's wood and the trees the Land lost");
             break;
@@ -607,14 +592,14 @@ void placed_plot_becomes_a_finished_house_and_its_wood_is_consumed() {
     host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 100, -50, CIVSIM_PLOT_KIND_STOCKPILE});
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, CIVSIM_PLOT_KIND_HOUSE});
+        civsim_place_plot_message{civilization_id, 100, -50, STOCKPILE_PLOT_KIND});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, HOUSE_PLOT_KIND});
 
     int32_t last_printed_wood_delivered = -1;
     for (int64_t step = 0;; ++step) {
         require(step < STEPS_A_PAUSED_TEST_WAITS, "the house was not finished within the steps waited");
         CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
-        require(report.plots.size() == 2, "the Civilization does not have exactly the Stockpile and the house");
+        require(report.plots.size() == 3, "the Civilization does not have exactly its two Stockpiles and the house");
         const civsim_plot_message& plot = report.house();
         bool house_is_finished = plot.labour_done == plot.labour_required;
         if (plot.wood_delivered != last_printed_wood_delivered || house_is_finished) {
@@ -650,7 +635,7 @@ void house_on_land_without_trees_is_never_finished_and_says_why() {
     int32_t civilization_id = host.found_civilization_while_paused(100, -40);
     host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, CIVSIM_PLOT_KIND_HOUSE});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, HOUSE_PLOT_KIND});
 
     for (int64_t step = 0; host.observe_after_step_while_paused(civilization_id).house().wood_delivered < CARAVAN_WOOD;
             ++step) {
@@ -661,9 +646,9 @@ void house_on_land_without_trees_is_never_finished_and_says_why() {
     CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
     const civsim_plot_message& plot = report.house();
     std::printf("%lld steps after the Caravan's wood reached the Plot: wood %d of %d, labour %d of %d, "
-        "wood with the Caravan %d, trees on the Land %d, stall reason %d\n",
+        "stored wood %d, trees on the Land %d, stall reason %d\n",
         static_cast<long long>(steps_to_keep_waiting), plot.wood_delivered, plot.wood_required, plot.labour_done,
-        plot.labour_required, report.caravan_holds(WOOD_GOODS_ID), report.civilization.land_trees, plot.stall_reason);
+        plot.labour_required, report.stockpiles_hold(WOOD_GOODS_ID), report.civilization.land_trees, plot.stall_reason);
     report.print_citizens();
     require(plot.wood_required * 100 < steps_to_keep_waiting && plot.labour_required * 100 < steps_to_keep_waiting,
         "the wait was too short to call the house never finished");
@@ -700,7 +685,7 @@ void refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_o
     host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, CARAVAN_SETTLERS + 1, 0});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{unknown_civilization_id, 110, -34, CIVSIM_PLOT_KIND_HOUSE});
+        civsim_place_plot_message{unknown_civilization_id, 110, -34, HOUSE_PLOT_KIND});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, unknown_plot_kind});
     CivilizationReport after_refusals = host.observe(civilization_id);
 
@@ -719,7 +704,7 @@ void refused_order_is_named_with_its_reason_and_the_engine_carries_out_a_later_o
 
     std::printf("after the refusals: %d Plots\n", after_refusals.civilization.plot_count);
     after_refusals.print_citizens();
-    require(after_refusals.civilization.plot_count == 0, "a refused order placed a Plot");
+    require(after_refusals.civilization.plot_count == 1, "a refused order placed a Plot");
     require(after_refusals.civilization.citizen_count == CARAVAN_SETTLERS, "a refused order changed the Citizens");
     for (const civsim_citizen_message& citizen : after_refusals.citizens) {
         require(citizen.job == CIVSIM_JOB_WORKER, "a refused order gave a Citizen a Job");
@@ -760,12 +745,8 @@ void ai_ruler_finishes_a_house_on_fake_land_with_no_player_orders() {
     for (int64_t step = 0;; ++step) {
         require(step < STEPS_A_PAUSED_TEST_WAITS, "the AI Ruler's house was not finished within the steps waited");
         CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
-        if (report.plots.empty()) {
-            continue;
-        }
-        require(report.plots.size() == 2 && report.plots[0].kind == CIVSIM_PLOT_KIND_STOCKPILE
-                && report.plots[1].kind == CIVSIM_PLOT_KIND_HOUSE,
-            "the AI Ruler did not mark exactly a Stockpile and then a house");
+        require(report.plots.size() == 2 && report.plots[1].kind == HOUSE_PLOT_KIND,
+            "the AI Ruler did not mark exactly a house beside the Stockpile the Caravan became");
         const civsim_plot_message& plot = report.house();
         bool house_is_finished = plot.labour_done == plot.labour_required;
         if (plot.wood_delivered != last_printed_wood_delivered || house_is_finished) {
@@ -815,7 +796,7 @@ void ai_led_civilization_run_watched_and_unwatched_finishes_the_same_house_with_
     int32_t unwatched_id = host.take_report_of_last_step().civilization.civilization_id;
 
     auto house_is_finished = [](const CivilizationReport& report) {
-        return !report.plots.empty() && report.house().labour_done == report.house().labour_required;
+        return report.house().labour_done == report.house().labour_required;
     };
     std::optional<int64_t> watched_finished_on_step;
     std::optional<int64_t> unwatched_finished_on_step;
@@ -875,15 +856,15 @@ void house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the
     host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 100, -50, CIVSIM_PLOT_KIND_STOCKPILE});
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, CIVSIM_PLOT_KIND_HOUSE});
+        civsim_place_plot_message{civilization_id, 100, -50, STOCKPILE_PLOT_KIND});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, HOUSE_PLOT_KIND});
 
     bool saw_clearing_under_way = false;
     bool was_cleared = false;
     for (int64_t steps_taken = 0;; ++steps_taken) {
         require(steps_taken < STEPS_A_PAUSED_TEST_WAITS, "the house was not finished within the steps waited");
         CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
-        require(report.plots.size() == 2, "the Civilization does not have exactly the Stockpile and the house");
+        require(report.plots.size() == 3, "the Civilization does not have exactly its two Stockpiles and the house");
         const civsim_plot_message& plot = report.house();
         if (!is_cleared(plot)) {
             saw_clearing_under_way = saw_clearing_under_way || plot.clearing_labour_done > 0;
@@ -896,8 +877,7 @@ void house_plot_receives_no_wood_and_no_build_labour_until_it_is_cleared_and_the
                     "a Citizen fetched wood for or built on the Plot before it was Cleared");
             }
             int32_t felled_trees = untouched_trees - report.civilization.land_trees;
-            int32_t grain_held_or_carried = report.caravan_holds(GRAIN_GOODS_ID)
-                + report.stockpiles_hold(GRAIN_GOODS_ID) + report.carried(GRAIN_GOODS_ID);
+            int32_t grain_held_or_carried = report.stockpiles_hold(GRAIN_GOODS_ID) + report.carried(GRAIN_GOODS_ID);
             require(grain_held_or_carried == CARAVAN_GRAIN
                     && report.wood_held_or_carried() == CARAVAN_WOOD + felled_trees,
                 "Clearing the Plot spent or gained Goods");
@@ -925,10 +905,10 @@ void plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_
     Host host;
     int32_t civilization_id =
         host.found_civilization_and_answer_its_land_request(100, -40).civilization.civilization_id;
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, CIVSIM_PLOT_KIND_HOUSE});
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 114, -29, CIVSIM_PLOT_KIND_HOUSE});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, HOUSE_PLOT_KIND});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 114, -29, HOUSE_PLOT_KIND});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 110, -36, CIVSIM_PLOT_KIND_STOCKPILE});
+        civsim_place_plot_message{civilization_id, 110, -36, STOCKPILE_PLOT_KIND});
     CivilizationReport after_refusals = host.observe(civilization_id);
 
     require(host.refusals.size() == 2, "the engine refused " + std::to_string(host.refusals.size())
@@ -941,7 +921,7 @@ void plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_
         require(refusal.reason == CIVSIM_REFUSAL_PLOT_OVERLAPS_PLOT,
             "the refusal does not say the Plot overlaps another");
     }
-    require(after_refusals.civilization.plot_count == 1, "an overlapping Plot was marked");
+    require(after_refusals.civilization.plot_count == 2, "an overlapping Plot was marked");
 
     int64_t step_after_refusal = host.await_calendar_day();
     int64_t later_step = step_after_refusal;
@@ -951,16 +931,16 @@ void plot_overlapping_another_is_refused_with_its_reason_and_the_engine_carries_
         later_step = host.await_calendar_day();
     }
 
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 115, -34, CIVSIM_PLOT_KIND_HOUSE});
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -28, CIVSIM_PLOT_KIND_HOUSE});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 115, -34, HOUSE_PLOT_KIND});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -28, HOUSE_PLOT_KIND});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 110, -37, CIVSIM_PLOT_KIND_STOCKPILE});
+        civsim_place_plot_message{civilization_id, 110, -37, STOCKPILE_PLOT_KIND});
     CivilizationReport after_valid_orders = host.observe(civilization_id);
     for (const civsim_plot_message& plot : after_valid_orders.plots) {
         std::printf("Plot %d of kind %d at (%d, %d)\n", plot.plot_id, plot.kind, plot.x, plot.z);
     }
     require(host.refusals.size() == 2, "the engine refused a Plot that only touches another");
-    require(after_valid_orders.civilization.plot_count == 4, "the Plots marked after the refusals were not marked");
+    require(after_valid_orders.civilization.plot_count == 5, "the Plots marked after the refusals were not marked");
 
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
@@ -987,7 +967,7 @@ void watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots() {
             {std::pair{watched_id, watched_x}, std::pair{unwatched_id, unwatched_x}}) {
         for (auto [offset_x, offset_z] : plot_offsets_from_settlement) {
             host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{
-                civilization_id, settlement_x + offset_x, settlement_z + offset_z, CIVSIM_PLOT_KIND_HOUSE});
+                civilization_id, settlement_x + offset_x, settlement_z + offset_z, HOUSE_PLOT_KIND});
         }
     }
 
@@ -998,7 +978,8 @@ void watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots() {
         }
         return cleared_plots;
     };
-    int32_t plot_count = static_cast<int32_t>(plot_offsets_from_settlement.size());
+    constexpr int32_t stockpiles_the_caravans_became = 1;
+    int32_t plot_count = static_cast<int32_t>(plot_offsets_from_settlement.size()) + stockpiles_the_caravans_became;
     bool saw_some_but_not_all_cleared = false;
     for (int64_t step = 0;; ++step) {
         require(step < STEPS_A_PAUSED_TEST_WAITS,
@@ -1021,7 +1002,7 @@ void watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots() {
         }
         int32_t watched_cleared_plots = cleared_plots_of(watched);
         int32_t unwatched_cleared_plots = cleared_plots_of(unwatched);
-        if (watched_cleared_plots > 0 && watched_cleared_plots < plot_count) {
+        if (watched_cleared_plots > stockpiles_the_caravans_became && watched_cleared_plots < plot_count) {
             saw_some_but_not_all_cleared = true;
         }
         if (watched_cleared_plots == plot_count && unwatched_cleared_plots == plot_count) {
@@ -1064,8 +1045,7 @@ void saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_
     auto is_walking = [](const civsim_citizen_message& citizen) {
         return citizen.task == CIVSIM_TASK_WALKING_TO_TREES || citizen.task == CIVSIM_TASK_CARRYING_WOOD_TO_STOCKPILE
             || citizen.task == CIVSIM_TASK_WALKING_TO_FETCH_WOOD || citizen.task == CIVSIM_TASK_CARRYING_WOOD_TO_PLOT
-            || citizen.task == CIVSIM_TASK_WALKING_TO_PLOT || citizen.task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT
-            || citizen.task == CIVSIM_TASK_WALKING_TO_CARAVAN || citizen.task == CIVSIM_TASK_HAULING_TO_STOCKPILE;
+            || citizen.task == CIVSIM_TASK_WALKING_TO_PLOT || citizen.task == CIVSIM_TASK_WALKING_TO_CLEAR_PLOT;
     };
     auto is_felling = [](const civsim_citizen_message& citizen) { return citizen.task == CIVSIM_TASK_FELLING_TREE; };
     auto is_carrying = [](const civsim_citizen_message& citizen) { return citizen.carried_amount > 0; };
@@ -1080,14 +1060,13 @@ void saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_
     before_saving.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
     before_saving.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{
-        civilization_id, settlement_x + 4, settlement_z - 6, CIVSIM_PLOT_KIND_STOCKPILE});
+        civilization_id, settlement_x + 4, settlement_z - 6, STOCKPILE_PLOT_KIND});
     before_saving.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{
-        civilization_id, settlement_x + 10, settlement_z + 6, CIVSIM_PLOT_KIND_HOUSE});
+        civilization_id, settlement_x + 10, settlement_z + 6, HOUSE_PLOT_KIND});
 
     auto is_partway = [&](const CivilizationReport& report) {
-        return report.civilization.land_trees < untouched_trees && report.plots.size() == 2
+        return report.civilization.land_trees < untouched_trees && report.plots.size() == 3
             && report.house().clearing_labour_done > 0 && report.house().labour_done == 0
-            && !report.caravan_is_gone() && report.stockpiles_hold(GRAIN_GOODS_ID) > 0
             && std::any_of(report.citizens.begin(), report.citizens.end(), is_carrying)
             && std::any_of(report.citizens.begin(), report.citizens.end(), is_walking)
             && std::any_of(report.citizens.begin(), report.citizens.end(), is_felling);
@@ -1151,80 +1130,6 @@ void saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
-void wood_gatherers_never_set_out_without_a_stockpile_and_the_ruler_is_told_there_is_nowhere_to_store() {
-    constexpr int64_t steps_watched = 2000;
-
-    start_engine(FAST_STEP, 1, nanoseconds(0));
-    require_ok(civsim_engine_pause(), "civsim_engine_pause");
-    Host host;
-    host.fake_land_trees_by_cell = {{{6, -3}, 5}, {{7, -3}, 5}};
-    int32_t untouched_trees = host.fake_land_trees();
-    int32_t civilization_id = host.found_civilization_while_paused(100, -40);
-    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
-        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, CARAVAN_SETTLERS, 0});
-
-    for (int64_t step = 0; step < steps_watched; ++step) {
-        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
-        require(report.civilization.land_trees == untouched_trees, "a tree was felled with no Stockpile to store in");
-        for (const civsim_citizen_message& citizen : report.citizens) {
-            require(citizen.job == CIVSIM_JOB_GATHER_WOOD && citizen.task == CIVSIM_TASK_IDLE
-                    && citizen.carried_amount == 0,
-                "a wood gatherer set out with no Stockpile marked");
-        }
-    }
-
-    std::printf("after %lld steps with no Stockpile no tree was felled and the Ruler was told %zu times\n",
-        static_cast<long long>(steps_watched), host.ruler_told.size());
-    require(host.ruler_told.size() == 1, "the Ruler was told " + std::to_string(host.ruler_told.size())
-        + " times, expected once");
-    require(host.ruler_told[0].civilization_id == civilization_id
-            && host.ruler_told[0].reason == CIVSIM_TOLD_NOWHERE_TO_STORE,
-        "the Ruler was not told that there is nowhere to store");
-
-    require_ok(civsim_engine_stop(), "civsim_engine_stop");
-}
-
-void caravan_goods_end_up_in_the_first_cleared_stockpile_and_the_caravan_is_gone() {
-    start_engine(FAST_STEP, 1, nanoseconds(0));
-    require_ok(civsim_engine_pause(), "civsim_engine_pause");
-    Host host;
-    int32_t civilization_id = host.found_civilization_while_paused(100, -40);
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 110, -50, CIVSIM_PLOT_KIND_STOCKPILE});
-
-    bool saw_hauling = false;
-    for (int64_t step = 0;; ++step) {
-        require(step < STEPS_A_PAUSED_TEST_WAITS, "the Caravan was not emptied within the steps waited");
-        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
-        for (auto [goods_id, caravan_amount] :
-                {std::pair{GRAIN_GOODS_ID, CARAVAN_GRAIN}, std::pair{WOOD_GOODS_ID, CARAVAN_WOOD}}) {
-            require(report.caravan_holds(goods_id) + report.stockpiles_hold(goods_id) + report.carried(goods_id)
-                    == caravan_amount,
-                "on step " + std::to_string(step) + " Goods " + std::to_string(goods_id)
-                    + " were lost or made while hauling the Caravan");
-        }
-        if (!is_cleared(report.plots.at(0))) {
-            require(report.caravan_holds(GRAIN_GOODS_ID) == CARAVAN_GRAIN
-                    && report.caravan_holds(WOOD_GOODS_ID) == CARAVAN_WOOD,
-                "the Caravan's Goods left it before the Stockpile was Cleared");
-        }
-        saw_hauling = saw_hauling || report.any_citizen_is(CIVSIM_TASK_HAULING_TO_STOCKPILE);
-        if (report.caravan_is_gone() && report.carried(GRAIN_GOODS_ID) + report.carried(WOOD_GOODS_ID) == 0) {
-            std::printf("the Caravan is gone after step %lld:\n", static_cast<long long>(step));
-            report.print_goods_stocks();
-            require(saw_hauling, "no Citizen was seen hauling, so the test proved less");
-            require(report.civilization.goods_stock_count == 2, "the report gives Goods held by the gone Caravan");
-            require(report.stock_in(0) == CARAVAN_GRAIN + CARAVAN_WOOD
-                    && report.stockpiles_hold(GRAIN_GOODS_ID) == CARAVAN_GRAIN
-                    && report.stockpiles_hold(WOOD_GOODS_ID) == CARAVAN_WOOD,
-                "the Stockpile does not hold the Caravan's Goods");
-            break;
-        }
-    }
-
-    require_ok(civsim_engine_stop(), "civsim_engine_stop");
-}
-
 void full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_the_nearer_one_with_room() {
     constexpr int32_t wood_gatherers = 2;
     constexpr int64_t steps_watched_while_full = 2000;
@@ -1237,21 +1142,14 @@ void full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_
     Host host;
     host.fake_land_trees_by_cell = {{{9, -3}, 60}};
     int32_t civilization_id = host.found_civilization_while_paused(100, -40);
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 70, -40, CIVSIM_PLOT_KIND_STOCKPILE});
+    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
+        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, wood_gatherers, 0});
 
-    bool gatherers_were_set = false;
     CivilizationReport report;
     for (int64_t step = 0;; ++step) {
         require(step < STEPS_A_PAUSED_TEST_WAITS, "the first Stockpile was not filled within the steps waited");
         report = host.observe_after_step_while_paused(civilization_id);
-        const civsim_plot_message& first_stockpile = report.plots.at(first_stockpile_id);
-        if (is_cleared(first_stockpile) && !gatherers_were_set) {
-            host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
-                civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, wood_gatherers, 0});
-            gatherers_were_set = true;
-        }
-        if (report.stock_in(first_stockpile_id) == first_stockpile.stock_capacity) {
+        if (report.stock_in(first_stockpile_id) == report.plots.at(first_stockpile_id).stock_capacity) {
             break;
         }
     }
@@ -1267,9 +1165,9 @@ void full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_
         "the Ruler was not told once that there is nowhere to store");
 
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 110, -60, CIVSIM_PLOT_KIND_STOCKPILE});
+        civsim_place_plot_message{civilization_id, 110, -60, STOCKPILE_PLOT_KIND});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 145, -30, CIVSIM_PLOT_KIND_STOCKPILE});
+        civsim_place_plot_message{civilization_id, 145, -30, STOCKPILE_PLOT_KIND});
     std::optional<int32_t> farther_stock_when_nearer_was_cleared;
     for (int64_t step = 0;; ++step) {
         require(step < STEPS_A_PAUSED_TEST_WAITS, "the nearer Stockpile was not filled within the steps waited");
@@ -1303,56 +1201,7 @@ void full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_
     require_ok(civsim_engine_stop(), "civsim_engine_stop");
 }
 
-void house_is_built_from_caravan_wood_before_any_stockpile_exists_and_from_stockpile_wood_afterwards() {
-    start_engine(FAST_STEP, 1, nanoseconds(0));
-    require_ok(civsim_engine_pause(), "civsim_engine_pause");
-    Host host;
-    host.fake_land_trees_by_cell = {{{6, -3}, 5}, {{7, -3}, 5}};
-    int32_t untouched_trees = host.fake_land_trees();
-    int32_t civilization_id = host.found_civilization_while_paused(100, -40);
-    host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
-        civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, CIVSIM_PLOT_KIND_HOUSE});
-
-    for (int64_t step = 0;; ++step) {
-        require(step < STEPS_A_PAUSED_TEST_WAITS, "the Caravan's wood did not reach the Plot within the steps waited");
-        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
-        require(report.civilization.land_trees == untouched_trees, "a tree was felled before any Stockpile existed");
-        require(report.caravan_holds(WOOD_GOODS_ID) + report.carried(WOOD_GOODS_ID) + report.house().wood_delivered
-                == CARAVAN_WOOD,
-            "the house Plot received wood that did not come from the Caravan");
-        if (report.house().wood_delivered == CARAVAN_WOOD) {
-            std::printf("the Caravan's %d wood reached the house Plot with no Stockpile marked\n", CARAVAN_WOOD);
-            break;
-        }
-    }
-
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 100, -50, CIVSIM_PLOT_KIND_STOCKPILE});
-    bool saw_wood_in_the_stockpile = false;
-    for (int64_t step = 0;; ++step) {
-        require(step < STEPS_A_PAUSED_TEST_WAITS, "the house was not finished within the steps waited");
-        CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
-        const civsim_plot_message& house = report.house();
-        int32_t felled_trees = untouched_trees - report.civilization.land_trees;
-        require(report.caravan_holds(WOOD_GOODS_ID) == 0, "the Caravan holds wood it did not bring");
-        require(report.stockpiles_hold(WOOD_GOODS_ID) + report.carried(WOOD_GOODS_ID) + house.wood_delivered
-                == CARAVAN_WOOD + felled_trees,
-            "the house Plot received wood that did not come from the Stockpile");
-        saw_wood_in_the_stockpile = saw_wood_in_the_stockpile || report.stockpiles_hold(WOOD_GOODS_ID) > 0;
-        if (house.labour_done == house.labour_required) {
-            std::printf("house finished: wood %d of %d, %d of it from the Caravan\n", house.wood_delivered,
-                house.wood_required, CARAVAN_WOOD);
-            require(saw_wood_in_the_stockpile, "no wood was ever seen in the Stockpile, so the test proved less");
-            require(house.wood_delivered == house.wood_required, "the house was finished without all its wood");
-            break;
-        }
-    }
-
-    require_ok(civsim_engine_stop(), "civsim_engine_stop");
-}
-
-void goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_on_every_step() {
+void goods_are_conserved_across_stockpiles_plots_and_citizens_hands_on_every_step() {
     start_engine(FAST_STEP, 1, nanoseconds(0));
     require_ok(civsim_engine_pause(), "civsim_engine_pause");
     Host host;
@@ -1362,29 +1211,25 @@ void goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_
     host.send(CIVSIM_MESSAGE_SET_JOB_CITIZENS,
         civsim_set_job_citizens_message{civilization_id, CIVSIM_JOB_GATHER_WOOD, 2, 0});
     host.send(CIVSIM_MESSAGE_PLACE_PLOT,
-        civsim_place_plot_message{civilization_id, 100, -50, CIVSIM_PLOT_KIND_STOCKPILE});
-    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, CIVSIM_PLOT_KIND_HOUSE});
+        civsim_place_plot_message{civilization_id, 100, -50, STOCKPILE_PLOT_KIND});
+    host.send(CIVSIM_MESSAGE_PLACE_PLOT, civsim_place_plot_message{civilization_id, 110, -34, HOUSE_PLOT_KIND});
 
-    bool saw_hauling = false;
     for (int64_t step = 0;; ++step) {
         require(step < STEPS_A_PAUSED_TEST_WAITS, "the house was not finished within the steps waited");
         CivilizationReport report = host.observe_after_step_while_paused(civilization_id);
         int32_t felled_trees = untouched_trees - report.civilization.land_trees;
-        int32_t grain_everywhere = report.caravan_holds(GRAIN_GOODS_ID) + report.stockpiles_hold(GRAIN_GOODS_ID)
-            + report.carried(GRAIN_GOODS_ID);
+        int32_t grain_everywhere = report.stockpiles_hold(GRAIN_GOODS_ID) + report.carried(GRAIN_GOODS_ID);
         int32_t wood_everywhere = report.wood_held_or_carried() + report.wood_delivered_to_plots();
         require(grain_everywhere == CARAVAN_GRAIN, "on step " + std::to_string(step) + " there is "
             + std::to_string(grain_everywhere) + " grain, but the Caravan brought " + std::to_string(CARAVAN_GRAIN));
         require(wood_everywhere == CARAVAN_WOOD + felled_trees, "on step " + std::to_string(step) + " there is "
             + std::to_string(wood_everywhere) + " wood, but the Caravan brought " + std::to_string(CARAVAN_WOOD)
             + " and " + std::to_string(felled_trees) + " trees were felled");
-        saw_hauling = saw_hauling || report.any_citizen_is(CIVSIM_TASK_HAULING_TO_STOCKPILE);
         const civsim_plot_message& house = report.house();
-        if (house.labour_done == house.labour_required && report.caravan_is_gone()) {
-            std::printf("on step %lld the house is finished and the Caravan gone: %d trees felled, %d wood at Plots\n",
+        if (house.labour_done == house.labour_required) {
+            std::printf("on step %lld the house is finished: %d trees felled, %d wood at Plots\n",
                 static_cast<long long>(step), felled_trees, report.wood_delivered_to_plots());
             report.print_goods_stocks();
-            require(saw_hauling, "no Citizen was seen hauling, so the test proved less");
             require(felled_trees > 0, "no tree was felled, so the test proved less");
             break;
         }
@@ -1402,8 +1247,8 @@ const std::map<std::string, void (*)()> TESTS{
     {"stop_joins_the_thread_and_starting_twice_is_an_error", stop_joins_the_thread_and_starting_twice_is_an_error},
     {"paused_engine_keeps_its_day_and_resumes_without_catching_up",
         paused_engine_keeps_its_day_and_resumes_without_catching_up},
-    {"founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file",
-        founding_at_a_coordinate_yields_the_settlers_and_goods_of_the_caravan_data_file},
+    {"founding_yields_the_settlers_of_the_caravan_data_file_and_a_cleared_stockpile_holding_its_goods",
+        founding_yields_the_settlers_of_the_caravan_data_file_and_a_cleared_stockpile_holding_its_goods},
     {"wood_gatherers_turn_the_trees_of_the_land_into_stored_wood",
         wood_gatherers_turn_the_trees_of_the_land_into_stored_wood},
     {"placed_plot_becomes_a_finished_house_and_its_wood_is_consumed",
@@ -1424,16 +1269,10 @@ const std::map<std::string, void (*)()> TESTS{
         watched_and_unwatched_runs_of_the_same_time_clear_the_same_plots},
     {"saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_house",
         saved_civilization_carries_on_in_a_restarted_engine_and_still_finishes_its_house},
-    {"wood_gatherers_never_set_out_without_a_stockpile_and_the_ruler_is_told_there_is_nowhere_to_store",
-        wood_gatherers_never_set_out_without_a_stockpile_and_the_ruler_is_told_there_is_nowhere_to_store},
-    {"caravan_goods_end_up_in_the_first_cleared_stockpile_and_the_caravan_is_gone",
-        caravan_goods_end_up_in_the_first_cleared_stockpile_and_the_caravan_is_gone},
     {"full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_the_nearer_one_with_room",
         full_stockpile_stops_gathering_and_a_second_resumes_it_with_citizens_using_the_nearer_one_with_room},
-    {"house_is_built_from_caravan_wood_before_any_stockpile_exists_and_from_stockpile_wood_afterwards",
-        house_is_built_from_caravan_wood_before_any_stockpile_exists_and_from_stockpile_wood_afterwards},
-    {"goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_on_every_step",
-        goods_are_conserved_across_the_caravan_stockpiles_plots_and_citizens_hands_on_every_step},
+    {"goods_are_conserved_across_stockpiles_plots_and_citizens_hands_on_every_step",
+        goods_are_conserved_across_stockpiles_plots_and_citizens_hands_on_every_step},
 };
 
 }

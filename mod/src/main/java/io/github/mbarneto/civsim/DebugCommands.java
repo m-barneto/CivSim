@@ -91,8 +91,6 @@ public final class DebugCommands {
         List<String> lines = new ArrayList<>();
         lines.add("Civilization " + report.civilizationId() + ": Settlement at (" + report.settlementX() + ", "
                 + report.settlementZ() + "), " + report.landTrees() + " trees left on its Land");
-        List<CivilizationReport.GoodsStock> caravanGoods = report.caravanGoods();
-        lines.add("Caravan: " + (caravanGoods.isEmpty() ? "gone" : goodsList(caravanGoods)));
         for (CivilizationReport.Citizen citizen : report.citizens()) {
             lines.add(String.format(Locale.ROOT, "Citizen %d at (%.1f, %.1f): Job %s, %s, %s",
                     citizen.citizenId(), citizen.x(), citizen.z(), jobName(citizen.job()), taskName(citizen.task()),
@@ -130,11 +128,7 @@ public final class DebugCommands {
     }
 
     public static String plotKindName(int plotKind) {
-        return switch (plotKind) {
-            case Engine.PLOT_KIND_HOUSE -> "house";
-            case Engine.PLOT_KIND_STOCKPILE -> "Stockpile";
-            default -> throw new IllegalStateException("CivSim engine reported unknown Plot kind " + plotKind);
-        };
+        return CivSim.plotKinds().kind(plotKind).name();
     }
 
     public static String jobName(int job) {
@@ -157,8 +151,6 @@ public final class DebugCommands {
             case Engine.TASK_BUILDING -> "building";
             case Engine.TASK_WALKING_TO_CLEAR_PLOT -> "walking to Clear a Plot";
             case Engine.TASK_CLEARING_PLOT -> "Clearing a Plot";
-            case Engine.TASK_WALKING_TO_CARAVAN -> "walking to the Caravan";
-            case Engine.TASK_HAULING_TO_STOCKPILE -> "hauling the Caravan's Goods to a Stockpile";
             default -> throw new IllegalStateException("CivSim engine reported unknown task " + task);
         };
     }

@@ -21,7 +21,7 @@ A Citizen travelling in a Caravan, before the Settlement exists.
 _Avoid_: Colonist, pioneer
 
 **Caravan**:
-The group of Settlers that founds a Civilization at a Start Site, carrying the supplies it begins with; its journey is never shown, only its arrival.
+The group of Settlers that founds a Civilization at a Start Site, carrying the supplies it begins with; its journey is never shown, only its arrival, when it becomes the Settlement's first Stockpile, already Cleared and holding those supplies.
 _Avoid_: Expedition, founding party
 
 **Fallen Civilization**:

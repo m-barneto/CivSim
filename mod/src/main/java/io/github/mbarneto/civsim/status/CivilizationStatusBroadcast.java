@@ -85,9 +85,7 @@ public final class CivilizationStatusBroadcast {
                 + ": " + citizenCountsByTask.entrySet().stream()
                         .map(tasks -> tasks.getValue() + " " + DebugCommands.taskName(tasks.getKey()))
                         .collect(Collectors.joining(", "))));
-        List<CivilizationReport.GoodsStock> caravanGoods = report.caravanGoods();
-        lines.add("  Land: " + report.landTrees() + " trees left"
-                + (caravanGoods.isEmpty() ? "" : "   Caravan: " + DebugCommands.goodsList(caravanGoods)));
+        lines.add("  Land: " + report.landTrees() + " trees left");
         for (CivilizationReport.Plot plot : report.plots()) {
             lines.add("  " + DebugCommands.plotDescription(report, plot));
         }

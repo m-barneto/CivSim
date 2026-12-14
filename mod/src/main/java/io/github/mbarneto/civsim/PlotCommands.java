@@ -20,14 +20,13 @@ public final class PlotCommands {
         event.getDispatcher().register(DebugCommands.root()
                 .then(Commands.literal("house-plot")
                         .then(DebugCommands.civilizationArgumentBuilder()
-                                .executes(context -> markPlotWhereTheRulerStands(context, Engine.PLOT_KIND_HOUSE))))
+                                .executes(context -> markPlotWhereTheRulerStands(context, "house"))))
                 .then(Commands.literal("stockpile-plot")
                         .then(DebugCommands.civilizationArgumentBuilder()
-                                .executes(context -> markPlotWhereTheRulerStands(context,
-                                        Engine.PLOT_KIND_STOCKPILE)))));
+                                .executes(context -> markPlotWhereTheRulerStands(context, "stockpile")))));
     }
 
-    private static int markPlotWhereTheRulerStands(CommandContext<CommandSourceStack> context, int plotKind)
+    private static int markPlotWhereTheRulerStands(CommandContext<CommandSourceStack> context, String plotKindName)
             throws CommandSyntaxException {
         Civilization civilization = DebugCommands.civilizationArgumentRuledByExecutingPlayer(context);
         BlockPos rulerPosition = BlockPos.containing(context.getSource().getPosition());
@@ -35,9 +34,9 @@ public final class PlotCommands {
         Engine.setInt(order, Engine.PLACE_PLOT_MESSAGE_LAYOUT, "civilization_id", civilization.id());
         Engine.setInt(order, Engine.PLACE_PLOT_MESSAGE_LAYOUT, "x", rulerPosition.getX());
         Engine.setInt(order, Engine.PLACE_PLOT_MESSAGE_LAYOUT, "z", rulerPosition.getZ());
-        Engine.setInt(order, Engine.PLACE_PLOT_MESSAGE_LAYOUT, "kind", plotKind);
+        Engine.setInt(order, Engine.PLACE_PLOT_MESSAGE_LAYOUT, "kind", CivSim.plotKinds().named(plotKindName).id());
         context.getSource().sendSuccess(() -> Component.literal("Ordered Civilization " + civilization.id()
-                + " to mark a " + DebugCommands.plotKindName(plotKind) + " Plot at (" + rulerPosition.getX() + ", "
+                + " to mark a " + plotKindName + " Plot at (" + rulerPosition.getX() + ", "
                 + rulerPosition.getZ() + ")"), true);
         return 1;
     }

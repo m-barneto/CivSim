@@ -53,8 +53,6 @@ public final class Engine {
     public static final int TASK_BUILDING = 7;
     public static final int TASK_WALKING_TO_CLEAR_PLOT = 8;
     public static final int TASK_CLEARING_PLOT = 9;
-    public static final int TASK_WALKING_TO_CARAVAN = 10;
-    public static final int TASK_HAULING_TO_STOCKPILE = 11;
 
     public static final int STALL_NONE = 0;
     public static final int STALL_LAND_HAS_TOO_FEW_TREES = 1;
@@ -69,11 +67,8 @@ public final class Engine {
     public static final int REFUSAL_PLOT_IN_RIVAL_TERRITORY = 6;
     public static final int REFUSAL_UNKNOWN_PLOT_KIND = 7;
 
-    public static final int PLOT_KIND_HOUSE = 1;
-    public static final int PLOT_KIND_STOCKPILE = 2;
 
     public static final int GOODS_NONE = -1;
-    public static final int GOODS_HELD_BY_CARAVAN = -1;
 
     public static final StructLayout MESSAGE_HEADER_LAYOUT = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("kind"),
@@ -178,7 +173,7 @@ public final class Engine {
             ValueLayout.ADDRESS.withName("data_directory_utf8"),
             ValueLayout.ADDRESS.withName("save_file_utf8"));
 
-    private static final int EXPECTED_INTERFACE_VERSION = 12;
+    private static final int EXPECTED_INTERFACE_VERSION = 14;
     private static final int STATUS_OK = 0;
     private static final String LIBRARY_DIRECTORY_PROPERTY = "civsim.engine.dir";
     private static final String DATA_DIRECTORY_PROPERTY = "civsim.data.dir";

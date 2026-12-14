@@ -27,12 +27,8 @@ public record CivilizationReport(
             int stockCapacity) {
 
         public boolean isStockpile() {
-            return kind == Engine.PLOT_KIND_STOCKPILE;
+            return stockCapacity > 0;
         }
-    }
-
-    public List<GoodsStock> caravanGoods() {
-        return goodsHeldBy(Engine.GOODS_HELD_BY_CARAVAN);
     }
 
     public List<GoodsStock> stockOf(Plot stockpile) {

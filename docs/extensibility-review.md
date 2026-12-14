@@ -14,7 +14,10 @@ Extensible here means: the next glossary system (Farm, Need, Soldier, Research P
 
 ## Changes, ranked
 
-### 1. Plot kinds as a data file (do now: Farm is next)
+### 1. Plot kinds as a data file (done)
+
+Done: `engine/data/plots.txt`, read by the engine and, for name and footprint, by the mod. Interface version 14, save format version 4. Until 2 lands, `needs` accepts only wood.
+
 
 - **Where:** constants at `engine/src/simulation.cpp:18-24`, `bounds_of` (:72), `read_plot` (:325), the kind check in `place_plot`, `mod/.../materialize/PlotGround.java:5`, `materialize/Plots.java:53`, `DebugCommands`.
 - **What:** `engine/data/plots.txt`, loaded like `goods.txt`. The mod reads the same file, which removes the footprint typed twice today.
@@ -37,7 +40,6 @@ GroundBounds bounds_of(const Plot& plot) const { return plot_kinds[plot.kind].fo
 - **Where:** `Plot::wood_delivered`, `wood_still_to_fetch_for` (:818), `choose_task`, `advance_citizen`, `wood_delivered`/`wood_required` in `civsim_plot_message`.
 - **What:**
   - `WALKING_TO_FETCH_WOOD` → `WALKING_TO_FETCH_GOODS`; `CARRYING_WOOD_TO_PLOT` → `CARRYING_GOODS_TO_PLOT`.
-  - `CARRYING_WOOD_TO_STOCKPILE` merges into `HAULING_TO_STOCKPILE`; they already share one `case`.
   - Citizens already record which Goods they carry, so this is mostly renaming.
 
 ```cpp

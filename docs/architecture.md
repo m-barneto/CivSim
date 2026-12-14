@@ -37,9 +37,9 @@ The engine never calls the mod and never sees Minecraft. The mod decides no rule
 | Saves to | `<world>/civsim/engine.txt` | Minecraft SavedData in the Overworld |
 | Tested by | `engine/harness/harness.cpp` through the same C interface, no JVM | NeoForge game tests in `mod/src/gametest` |
 
-The shared artefacts are the C header `engine/include/civsim_engine.h`, its hand-written mirror `Engine.java`, and the data files in `engine/data/` (`goods.txt`, `caravan.txt`) that the engine reads; the mod reads only the Goods names.
+The shared artefacts are the C header `engine/include/civsim_engine.h`, its hand-written mirror `Engine.java`, and the data files in `engine/data/` (`goods.txt`, `plots.txt`, `caravan.txt`) that the engine reads; the mod reads the Goods names and each Plot kind's name and footprint.
 
-One fact is duplicated with nothing checking it: Plot footprints. The engine's `bounds_of` constants and the mod's `PlotGround` (house 5 by 6, Stockpile 5 by 5) agree today only because both were typed the same.
+One fact is duplicated with nothing checking it: the house's block shape. The mod's `HouseShape` edges must fit inside the house footprint in `plots.txt`.
 
 ## Engine workflow: one step
 
@@ -48,14 +48,13 @@ The engine advances in fixed steps on its own thread (`Engine::run` in `engine/s
 Each step does this, in order (`Engine::step`, then `Simulation::advance` in `engine/src/simulation.cpp`):
 
 1. Take every inbound message queued since the last step.
-2. Handle them in arrival order through `Simulation::handle_inbound`: found a Civilization, remember a Land cell, set Job counts, mark a Plot, answer a report request, take in watcher positions. An order that breaks a rule is answered with an `ORDER_REFUSED` message, not an error.
+2. Handle them in arrival order through `Simulation::handle_inbound`: found a Civilization (its Caravan becomes a Cleared Stockpile at the Settlement holding the Caravan's Goods, and an AI Ruler gives its orders through the same `set_job_citizens` and `place_plot` a player's orders use), remember a Land cell, set Job counts, mark a Plot, answer a report request, take in watcher positions. An order that breaks a rule is answered with an `ORDER_REFUSED` message, not an error.
 3. If a save file was just loaded, ask again for any Land the Civilizations are missing.
 4. For each Civilization, in id order:
     1. If a full set of watcher positions arrived, recompute whether it is Watched and emit `CIVILIZATION_WATCHED` on a change.
-    2. If an AI Ruler leads it and it has no Plots, let the AI Ruler give its orders. They go through the same `set_job_citizens` and `place_plot` a player's orders use.
-    3. Advance every Citizen one step of its task state machine (`advance_citizen`); an idle Citizen picks its next task in `choose_task`.
-    4. Tell the Ruler once when wood gatherers have nowhere to store (`RULER_TOLD`).
-    5. If it is Watched and watcher positions arrived this step, emit its Citizens, Plots and harvested Land cells.
+    2. Advance every Citizen one step of its task state machine (`advance_citizen`); an idle Citizen picks its next task in `choose_task`.
+    3. Tell the Ruler once when wood gatherers have nowhere to store (`RULER_TOLD`).
+    4. If it is Watched and watcher positions arrived this step, emit its Citizens, Plots and harvested Land cells.
 5. Append everything emitted to the outbound queue and count the step.
 
 Three rules hold the loop together:
@@ -70,29 +69,29 @@ The engine is a handful of source files in three layers: a C surface, a thread a
 
 | File | Layer | Responsibility |
 | --- | --- | --- |
-| `include/civsim_engine.h` | C surface | The whole contract: message kinds, payload structs, enum values, host functions, interface version (12) |
+| `include/civsim_engine.h` | C surface | The whole contract: message kinds, payload structs, enum values, host functions, interface version (14) |
 | `src/civsim_engine.cpp` | C surface | Holds the one running `Engine`, turns exceptions into an error code plus `civsim_engine_last_error`, exports one size function per struct |
 | `src/engine.cpp`, `engine.h` | Thread and mailbox | The tick thread, step timing, pause and speed, inbound validation, the two pending queues, save orchestration, the calendar |
 | `src/message_batch.h` | Thread and mailbox | `MessageBatch::append`: header plus payload bytes |
 | `src/simulation.cpp`, `simulation.h` | Rules | All state and all rules: `handle_inbound`, `advance`, `save_state`, `load_state` |
-| `src/data_files.cpp` | Rules | Reads `goods.txt` into the Goods catalogue and `caravan.txt` into the Caravan |
-| `src/save_file.cpp` | Rules | Line-per-field text writer and reader with a format version (2) |
+| `src/data_files.cpp` | Rules | Reads `goods.txt` into the Goods catalogue, `plots.txt` into the Plot kind catalogue, and `caravan.txt` into the Caravan's Settlers and Goods |
+| `src/save_file.cpp` | Rules | Line-per-field text writer and reader with a format version (4) |
 | `harness/harness.cpp` | Test | 21 named scenarios run by ctest, driving the DLL exactly as the mod does |
 
 ### State the Simulation holds
 
 - `land`: a map from Land cell coordinates (16-block cells) to biome, ground height, trees left and trees harvested. Filled lazily by the mod's answers.
 - `civilizations`: a vector; a Civilization's id is its index.
-- Per Civilization: Settlement position, the Caravan's remaining Goods, `citizens`, `plots`, whether it is Watched, whether an AI Ruler leads it.
+- Per Civilization: Settlement position, `citizens`, `plots`, whether it is Watched, whether an AI Ruler leads it.
 - Per Citizen: position, Job, task, what it carries, destination, the Plot it works on, the holder it fetches from or stores into.
-- Per Plot: kind (house or Stockpile), position, clearing labour, wood delivered, build labour, and for a Stockpile its Stock per Goods id.
+- Per Plot: its Plot kind (a pointer into the Plot kind catalogue), position, clearing labour, wood delivered, build labour, and for a kind with a capacity its Stock per Goods id.
 - `watchers`: the last complete set of player positions.
 
 Ids are vector indexes everywhere: Civilization id, Citizen id, Plot id, Goods id. Nothing is ever removed, so ids stay stable.
 
 ### Where the rules live today
 
-Every rule constant (house wood 8, house labour 200 steps, Stockpile capacity 20, Territory radius 4 cells, Watched distance 192 blocks) is a `constexpr` at the top of `simulation.cpp`. Jobs, tasks and Plot kinds are integer `#define`s in the header, switched on in `advance_citizen`, `choose_task`, `bounds_of` and `plot_message_of`.
+Plot kind facts (footprint, clearing labour, build labour, wood needed, Stock capacity) come from `plots.txt`; a kind's id is its line position. A kind with a capacity is a Stockpile; a kind with build labour is built. The engine finds the AI Ruler's house and the Caravan's Stockpile by the names `house` and `stockpile`. Other rule constants (Territory radius 4 cells, Watched distance 192 blocks) are `constexpr`s at the top of `simulation.cpp`. Jobs and tasks are integer `#define`s in the header, switched on in `advance_citizen` and `choose_task`.
 
 ## The seam: one exchange per server tick
 
@@ -201,13 +200,13 @@ A new system is a rule change in the engine, plus messages only where the mod mu
 | Is a decision a Ruler makes | Engine handler for an order message; the AI Ruler calls the same handler | `place_plot` |
 | Is a fact about the Minecraft world | Mod answers an engine request | `LAND_REQUEST` and `LAND_CELL` |
 | Is something a player sees | Mod receiver of an outbound message | `WATCHED_PLOT` to `materialize/Plots` |
-| Is tuning data, not logic | A file in `engine/data/` | `goods.txt`, `caravan.txt` |
+| Is tuning data, not logic | A file in `engine/data/` | `goods.txt`, `plots.txt`, `caravan.txt` |
 
 ### Recipe: engine first
 
 1. **State.** Add the fields to `Citizen`, `Plot`, `Civilization` or `Simulation` in `simulation.h`.
 2. **Rules.** Add the behaviour to `advance` or `advance_citizen`, and the choice to `choose_task`.
-3. **Save.** Write the new fields in `save_state`, read them in the same order with ranges in `load_state`, and bump `SAVE_FORMAT_VERSION` in `save_file.cpp`. A new task, Job or Plot kind also widens the range in `read_citizen` or `read_plot`.
+3. **Save.** Write the new fields in `save_state`, read them in the same order with ranges in `load_state`, and bump `SAVE_FORMAT_VERSION` in `save_file.cpp`. A new task or Job also widens the range in `read_citizen`.
 4. **Test.** Add a scenario to `harness.cpp`, its entry in the `TESTS` map, and its name to the `foreach` list in `engine/CMakeLists.txt`. Run `gradlew testEngine`.
 
 A system that needs no new message stops here and already works for unwatched Civilizations.
@@ -231,7 +230,8 @@ An outbound kind with no receiver stops the server on first arrival, so steps 6 
 ### Smaller additions
 
 - **New refusal or notice reason.** `#define` in the header, constant in `Engine.java`, a case in `RulerNotices`. Its `default` throws, so an unmapped reason fails loudly.
-- **New Job, task or Plot kind.** `#define` in the header and `Engine.java`; cases in `advance_citizen`, `choose_task`, `bounds_of`, `plot_message_of`, `set_job_citizens` or `place_plot`; the save ranges; names in `DebugCommands`; for a Plot kind, a `PlotGround` and a case in `materialize/Plots`.
+- **New Job or task.** `#define` in the header and `Engine.java`; cases in `advance_citizen`, `choose_task` or `set_job_citizens`; the save ranges; names in `DebugCommands`.
+- **New Plot kind.** A line in `engine/data/plots.txt` (and `engine/harness/data/plots.txt` if a scenario needs it). It can only need wood until Goods delivery is generalized. Existing saves are refused once the catalogue differs. The mod clears its footprint as is; a kind that is built from blocks also needs its block shape in `materialize/Plots`.
 - **New Goods.** A line in `engine/data/goods.txt`; its id is its line position. Add it to `engine/harness/data/goods.txt` too. Existing saves are refused once the catalogue differs.
 - **New Land fact.** A field in `civsim_land_cell_message` on both sides, filled in `WorldGenerationLand.untouchedCell`, stored in `LandCell`, saved and loaded.
 
@@ -240,7 +240,7 @@ An outbound kind with no receiver stops the server on first arrival, so steps 6 
 - **Classify the task** in `reserves_room_in_holder` and `works_on_a_plot`. They drive Stockpile room and save validation.
 - **Move Citizens only through `has_reached_destination`.** It is what keeps Watched and unwatched runs equal.
 - **Show it as totals.** Anything a player sees is emitted from `report_watched_civilization` as a running total, so the mod can Materialize late.
-- **Conserve Goods.** Every Goods is in the Caravan, a Stockpile, a Plot or a Citizen's hands; a harness scenario checks this on every step.
+- **Conserve Goods.** Every Goods is in a Stockpile, a Plot or a Citizen's hands; a harness scenario checks this on every step.
 
 ## Friction to expect as systems multiply
 
@@ -252,11 +252,10 @@ The boundary scales well; the rules layer and the hand-kept mirrors are where th
 | Tasks and Plots name wood directly (`CARRYING_WOOD_TO_STOCKPILE`, `wood_delivered`, `wood_required`) | Header, `simulation.cpp`, `civsim_plot_message` | A second building or a second Goods needs its own tasks and fields, or a general "deliver Goods to Plot" |
 | Rule numbers are `constexpr`; only Goods names and the Caravan are data | Top of `simulation.cpp` | Balancing, or a building list longer than house and Stockpile |
 | The contract is written twice by hand, about seven edits per message | `civsim_engine.h` and `Engine.java` | Load checks the version and struct sizes only; swapped fields of equal size, or a mismatched enum value, pass unnoticed |
-| Plot footprints are typed on both sides and carried by no message | `bounds_of`, `PlotGround` | Any new Plot kind, or resizing one |
 | Trees per Land cell are a biome estimate; the mod may find fewer real trees to remove than the engine harvested | `WorldGenerationLand`, `HarvestedTrees` | Any resource a player can count in the world |
 | The save is positional with no migration: the reader accepts only the current format version | `save_file.cpp`, `load_state` | Any new saved field makes existing worlds fail to load |
 | Ids are vector indexes and nothing is ever removed; the mod requires ids 0 to n-1 | `Simulation`, `Civilizations.restore` | Citizen death and Fallen Civilizations |
-| The AI Ruler acts once: only while its Civilization has no Plots | `let_ai_ruler_give_orders` | Any system an AI Ruler must keep managing |
+| The AI Ruler acts once: when its Civilization is founded | `let_ai_ruler_give_orders` | Any system an AI Ruler must keep managing |
 | Territory is a fixed 9 by 9 Land cells around the Settlement | `territory_bounds_of` | The glossary's Territory grows with population |
 | Reports are matched to requests by arrival order, and the status overlay requests a full report of every Civilization every 5 ticks | `Civilizations`, `CivilizationStatusBroadcast` | Many Civilizations or many Citizens; any second kind of request and report |
 | Batches are 64 KiB each way: outbound overflow waits for the next tick, inbound overflow throws | `EngineExchange`, `Engine::exchange` | Many players, or a burst of orders in one tick |
@@ -266,7 +265,7 @@ Glossary terms with no code yet: Need, Farm, Soldier, Research Path, Satellite, 
 
 ## Keeping this document current
 
-This page describes the code at commit `65ae803`: interface version 12, save format version 2. Update it in the same change that makes it wrong.
+This page describes the code after Plot kinds moved to `plots.txt`: interface version 14, save format version 4. Update it in the same change that makes it wrong.
 
 | When this changes | Update |
 | --- | --- |
